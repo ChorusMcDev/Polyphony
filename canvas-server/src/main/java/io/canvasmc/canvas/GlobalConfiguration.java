@@ -98,32 +98,13 @@ public class GlobalConfiguration extends Part {
 
                     postLoad(instance);
 
-                    CompletableFuture.supplyAsync(() -> {
-                        final ServerBuildInfo buildInfo = ServerBuildInfo.buildInfo();
-                        final int buildNum = buildInfo.buildNumber().orElse(-1);
-
-                        ClientV2.BuildStatus buildStatus = ClientV2.BuildStatus.UNKNOWN;
-                        if (buildNum == -1) {
-                            buildStatus = ClientV2.BuildStatus.LOCAL;
-                        }
-                        else {
-                            try {
-                                buildStatus = Util.CANVAS_CLIENT.getBuild(buildNum).buildStatus();
-                            } catch (final Throwable ignored) {
-                            }
-                        }
-
-                        return buildStatus;
-                    }).thenAccept(buildStatus -> RegionizedServer.getInstance().addTask(() -> {
-                        BUILD_STATUS = buildStatus;
-                        switch (buildStatus) {
-                            case UNKNOWN -> broadcast("Running unknown build channel, proceed with caution", WARN);
-                            case EXPERIMENTAL ->
-                                broadcast("Running a beta build, there may be bugs, proceed with caution!", WARN);
-                            case LOCAL ->
-                                broadcast("You are running a development version of Canvas, which may not be production-ready, be very careful!", WARN);
-                        }
-                    }));
+                    // Compat - our build numbers mean nothing to Canvas' servers, so do not ask them
+                    if (ServerBuildInfo.buildInfo().buildNumber().isEmpty()) {
+                        CompletableFuture.runAsync(() -> RegionizedServer.getInstance().addTask(() -> {
+                            BUILD_STATUS = ClientV2.BuildStatus.LOCAL;
+                            broadcast("You are running a development version of Polyphony, which may not be production-ready, be very careful!", WARN);
+                        }));
+                    }
                 }
             },
             Style.create()

@@ -396,7 +396,7 @@ index ccfbec958e65b8cccabd5d6421ab9de50d00bd17..678cde052d874e9497fb2e333ac436ff
              return null;
          }
 diff --git a/io/papermc/paper/threadedregions/RegionizedServer.java b/io/papermc/paper/threadedregions/RegionizedServer.java
-index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..3e44336c576aee1e28d86c5d4b091d0385a7b321 100644
+index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a83dbba54fcf409daea5d99bdf39f35a7f9b4334 100644
 --- a/io/papermc/paper/threadedregions/RegionizedServer.java
 +++ b/io/papermc/paper/threadedregions/RegionizedServer.java
 @@ -106,7 +106,7 @@ public final class RegionizedServer {
@@ -494,6 +494,15 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..3e44336c576aee1e28d86c5d4b091d03
 +        // Compat end
      }
      // Canvas start - region threading
+ 
+@@ -662,7 +709,7 @@ public final class RegionizedServer {
+     private void tickTime(final ServerLevel world, final long tickCount) {
+         if (!getGlobalTickData().getTickManager().doesRunGameElements()) return; // Canvas - region threading
+         if (world.tickTime) {
+-            world.serverLevelData.setGameTime(world.serverLevelData.getGameTime() + tickCount);
++            world.serverLevelData.setGameTime(world.serverLevelData.getGameTime() + (io.canvasmc.canvas.compat.LegacyPlugins.enabled() ? 1L : tickCount)); // Compat - one per tick like on Paper, not all that a freeze has cost
+         }
+     }
  
 diff --git a/io/papermc/paper/threadedregions/RegionizedWorldData.java b/io/papermc/paper/threadedregions/RegionizedWorldData.java
 index e2b0229548d4a5f687e25ee282f4114a93c89045..ece785987a2a318802a31057519266269d69356c 100644
@@ -3429,6 +3438,19 @@ index 7ed5e4e5f187e92da740918c24032716f7055e2f..edd3d795f1ea4cf1ae17143d60620a78
      }
  
      public org.bukkit.inventory.@Nullable InventoryHolder getOwner(boolean useSnapshot) {
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index 9ca168628c7f52dac026a0f228c3c03c480911fc..40fa6e7e6abb1aa4494378e7207b10bc6bc431b5 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -225,7 +225,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+         if (!entity.isOnCooldown() && state.getValue(HopperBlock.ENABLED)) {
+             boolean changed = false;
+-            if (entity.fullState == -1) canvas$recomputeFullState(entity); // Canvas - optimize hoppers
++            canvas$recomputeFullState(entity); // Canvas - optimize hoppers // Compat - always: plugins change the count of a stack directly, and the hopper is not told
+             final int fullState = entity.fullState; // Paper - Perf: Optimize Hoppers // Canvas - optimize hoppers
+             if (fullState != HOPPER_EMPTY) { // Paper - Perf: Optimize Hoppers
+                 changed = ejectItems(level, pos, entity);
 diff --git a/net/minecraft/world/level/block/entity/TheEndGatewayBlockEntity.java b/net/minecraft/world/level/block/entity/TheEndGatewayBlockEntity.java
 index 726397ecd5b9418174f480356f71da8cca037257..bc121d19d70295f5247889fdc9356ee6723048d6 100644
 --- a/net/minecraft/world/level/block/entity/TheEndGatewayBlockEntity.java
