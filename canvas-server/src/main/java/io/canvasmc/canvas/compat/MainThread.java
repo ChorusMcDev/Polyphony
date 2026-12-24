@@ -51,7 +51,14 @@ public final class MainThread {
         private static final TicketType<Long> KEEP_REGION = ChunkSystemTicketType.create("compat_keep_region", Long::compareTo);
     }
 
+    private static final long BLOCKED_AFTER_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(20);
+
     private static volatile @Nullable Thread owner;
+    /** The main thread while it waits in plugin code and a background thread has its role. */
+    private static volatile @Nullable Thread lender;
+    private static final java.util.concurrent.locks.ReentrantLock LENDING = new java.util.concurrent.locks.ReentrantLock();
+    /** Whether the owner is a background thread. */
+    private static volatile boolean background;
 
     // Everything below belongs to the owner.
     private static int depth;
@@ -76,7 +83,19 @@ public final class MainThread {
 
     /** Whether the current thread is the main thread right now. Such a thread passes every thread check. */
     public static boolean isCurrent() {
-        return owner == Thread.currentThread();
+        final Thread thread = Thread.currentThread();
+        // the last check is for a role that came back between the first two
+        return owner == thread || lender == thread && awaitReturn(thread) || owner == thread;
+    }
+
+    private static boolean awaitReturn(final Thread thread) {
+        while (owner != thread) {
+            if (lender != thread) {
+                return owner == thread;
+            }
+            java.util.concurrent.locks.LockSupport.parkNanos(50_000L);
+        }
+        return true;
     }
 
     static @Nullable Thread owner() {
@@ -124,7 +143,10 @@ public final class MainThread {
             }
         }
 
-        final boolean entered = TickGate.enter();
+        return own(task, TickGate.enter());
+    }
+
+    private static <T> T own(final Supplier<T> task, final boolean entered) {
         owner = Thread.currentThread();
         depth = 1;
         final Context before = context();
@@ -133,6 +155,7 @@ public final class MainThread {
         } finally {
             try {
                 restore(before);
+                background = false;
                 release();
             } finally {
                 depth = 0;
@@ -144,11 +167,129 @@ public final class MainThread {
         }
     }
 
+    // ---- background threads
+
+    /** A background thread did something that needs {@link #callFromBackground}. An error like any other if nobody handles it. */
+    static final class NeedsPause extends IllegalStateException {
+        NeedsPause(final String reason) {
+            super(reason);
+        }
+    }
+
+    /**
+     * Called for a failed check. Paper lets a plugin's own thread do much more, such as a scoreboard that reads the health of players.
+     * Region threads stay strict, there the check finds real mistakes.
+     *
+     * @return whether to go on
+     */
+    public static boolean allowsFromBackground(final String reason) {
+        if (!isBackground()) {
+            return false;
+        }
+        if (ThreadChecks.READS.contains(reason)) {
+            return true;
+        }
+        if (ThreadChecks.CHANGES.contains(reason)) {
+            throw new NeedsPause(reason);
+        }
+        return false;
+    }
+
+    /** Whether Paper refuses this to the background thread that has the regions paused right now. */
+    public static boolean refusesBackground(final String reason) {
+        return background && owner == Thread.currentThread() && !ThreadChecks.CHANGES.contains(reason) && !ThreadChecks.READS.contains(reason);
+    }
+
+    /** Whether this is no thread of the server's ticks while legacy plugins are around, so probably one of theirs. */
+    public static boolean isBackground() {
+        return !(Thread.currentThread() instanceof TickThread) && isActive() && !isCurrent();
+    }
+
+    /** Whether plugins should see this thread as the main thread. Not so for a background thread that only has the regions paused. */
+    public static boolean isPrimary() {
+        return isCurrent() && !background;
+    }
+
+    /**
+     * Pauses all regions for a background thread. It may touch everything like the main thread, but it is still refused what Paper refuses
+     * to a background thread. If the main thread is waiting for something in plugin code, maybe for this very thread, it lends its role.
+     */
+    static <T> T callFromBackground(final Supplier<T> task) {
+        if (isCurrent()) {
+            return task.get();
+        }
+        while (!TickGate.tryEnter(BLOCKED_AFTER_NANOS)) {
+            final Thread main = owner;
+            if (main != null && waitsInPlugin(main) && LENDING.tryLock()) {
+                try {
+                    lender = main;
+                    if (owner == main && waitsInPlugin(main)) { // from here on it cannot go on without the role
+                        return borrow(main, task);
+                    }
+                } finally {
+                    lender = null;
+                    LENDING.unlock();
+                }
+            }
+        }
+        background = true;
+        try {
+            return own(task, true);
+        } finally {
+            background = false;
+        }
+    }
+
+    private static <T> T borrow(final Thread main, final Supplier<T> task) {
+        final boolean wasBackground = background;
+        final int previousDepth = depth;
+        final ThreadedRegion<TickRegionData, TickRegionSectionData> previousRegion = otherThreadRegion;
+        owner = Thread.currentThread();
+        background = true;
+        otherThreadRegion = null;
+        try {
+            return task.get(); // regions it takes stay held until the main thread is done
+        } finally {
+            otherThreadRegion = previousRegion;
+            depth = previousDepth;
+            background = wasBackground;
+            owner = main;
+        }
+    }
+
+    private static boolean waitsInPlugin(final Thread thread) {
+        final Thread.State state = thread.getState();
+        if (state != Thread.State.WAITING && state != Thread.State.TIMED_WAITING && state != Thread.State.BLOCKED) {
+            return false;
+        }
+        for (final StackTraceElement frame : thread.getStackTrace()) {
+            final String name = frame.getClassName();
+            if (!name.startsWith("java.") && !name.startsWith("jdk.") && !name.startsWith("sun.")) {
+                // waiting inside the server, for a chunk for example, ends by itself and must not be disturbed
+                return !name.startsWith("net.minecraft.") && !name.startsWith("ca.spottedleaf.") && !name.startsWith("io.canvasmc.") && !CallSites.isApi(name);
+            }
+        }
+        return false;
+    }
+
+    /** What Paper hands over to the main thread, such as loading a chunk, while a background thread has the role. */
+    public static <T> T asPrimary(final Supplier<T> task) {
+        if (!background || !isCurrent()) {
+            return task.get();
+        }
+        background = false;
+        try {
+            return task.get();
+        } finally {
+            background = true;
+        }
+    }
+
     // ---- the server as an executor
 
     /** Runs the task now if this is the main thread, otherwise with the next global tick. */
     public static void execute(final Runnable task) {
-        if (isCurrent()) {
+        if (isPrimary()) {
             task.run();
         } else {
             RegionizedServer.getInstance().addTask(() -> run(task));
@@ -157,7 +298,7 @@ public final class MainThread {
 
     public static <T> java.util.concurrent.CompletableFuture<T> submit(final Supplier<T> task) {
         return isCurrent()
-            ? java.util.concurrent.CompletableFuture.completedFuture(task.get())
+            ? java.util.concurrent.CompletableFuture.completedFuture(asPrimary(task))
             : java.util.concurrent.CompletableFuture.supplyAsync(task, MainThread::execute);
     }
 
@@ -295,7 +436,10 @@ public final class MainThread {
             final Ticket ticket = new Ticket(level, chunkX, chunkZ, ++ticketIds);
             final ChunkHolderManager chunks = level.moonrise$getChunkTaskScheduler().chunkHolderManager;
             chunks.addTicketAtLevel(Tickets.KEEP_REGION, chunkX, chunkZ, ChunkHolderManager.MAX_TICKET_LEVEL, ticket.id);
-            chunks.processTicketUpdates(chunkX, chunkZ);
+            asPrimary(() -> {
+                chunks.processTicketUpdates(chunkX, chunkZ);
+                return null;
+            });
             TICKETS.add(ticket);
             region = level.regioniser.getRegionAtUnsynchronised(chunkX, chunkZ);
             if (region == null) {
@@ -393,6 +537,10 @@ public final class MainThread {
      * loading a chunk can depend on chunks of a neighbouring region.
      */
     public static boolean runChunkTask(final ServerLevel level) {
+        return asPrimary(() -> runChunkTask0(level));
+    }
+
+    private static boolean runChunkTask0(final ServerLevel level) {
         if (level.taskQueueRegionData.executeGlobalChunkTask()) {
             return true;
         }

@@ -57,12 +57,15 @@ public final class CallSites {
         "toCenterLocation", "toBlockLocation", "toHighestLocationY", "toBlockKey", "toCenter", "toBlock", "x", "y", "z", "blockX", "blockY", "blockZ",
         "isFinite", "checkFinite");
     private static final Set<String> PURE_WORLD = Set.of("getName", "getUID", "getKey", "key", "getEnvironment", "getSeed", "getMinHeight", "getMaxHeight", "toString");
+    /** Region threading lets a background thread do these at any time. Paper refuses, which shows with paused regions only. */
+    private static final Set<String> REFUSED_LATE = Set.of("kick", "kickPlayer", "hidePlayer", "hideEntity", "showPlayer", "showEntity");
     private static final Map<Method, Step[]> REFLECTED = new ConcurrentHashMap<>();
 
     private static final MethodHandle ENTER;
     private static final MethodHandle LEAVE;
     private static final MethodHandle LEAVE_VOID;
     private static final MethodHandle FAIL;
+    private static final MethodHandle RETRY;
     private static final MethodHandle REFLECT;
     private static final MethodHandle FOUND;
     private static final MethodHandle UNREFLECTED;
@@ -75,6 +78,7 @@ public final class CallSites {
             LEAVE = own.findStatic(CallSites.class, "leave", MethodType.methodType(Object.class, Throwable.class, Object.class, Object.class));
             LEAVE_VOID = own.findStatic(CallSites.class, "leave", MethodType.methodType(void.class, Throwable.class, Object.class));
             FAIL = own.findStatic(CallSites.class, "fail", MethodType.methodType(Object.class, Supplier.class));
+            RETRY = own.findStatic(CallSites.class, "retry", MethodType.methodType(Object.class, MethodHandle.class, RuntimeException.class, Object[].class));
             REFLECT = own.findStatic(CallSites.class, "reflect", MethodType.methodType(Object.class, MethodHandle.class, Method.class, Object.class, Object[].class));
             FOUND = own.findStatic(CallSites.class, "found", MethodType.methodType(MethodHandle.class, MethodHandle.class, MethodHandles.Lookup.class, Class.class, String.class, MethodType.class));
             UNREFLECTED = own.findStatic(CallSites.class, "unreflected", MethodType.methodType(MethodHandle.class, MethodHandle.class, MethodHandles.Lookup.class, Method.class));
@@ -122,7 +126,7 @@ public final class CallSites {
         if (type == io.papermc.paper.ServerBuildInfo.class && name.equals("isBrandCompatible")) {
             return BRAND; // the other way to ask for Folia, see isFoliaOnly
         }
-        return guard(target, plan(type, name, signature.parameterArray(), isStatic));
+        return retrying(guard(target, plan(type, name, signature.parameterArray(), isStatic)), name);
     }
 
     /** The way the JVM names a missing method. */
@@ -157,6 +161,54 @@ public final class CallSites {
             : LEAVE.asType(MethodType.methodType(result, Throwable.class, result, Object.class));
         final MethodHandle body = MethodHandles.dropArguments(target, 0, Object.class);
         return MethodHandles.foldArguments(MethodHandles.tryFinally(body, leave), enter);
+    }
+
+    /**
+     * A background thread first tries the call as it is, which is enough for reading and sending. Only when the call turns out to need
+     * paused regions it is repeated like that. The checks are at the start of what they protect, so nothing has happened yet.
+     */
+    private static MethodHandle retrying(final MethodHandle target, final String name) {
+        if (name.equals("equals") || name.equals("hashCode") || name.equals("getClass")) {
+            return target;
+        }
+        final MethodType type = target.type();
+        final MethodHandle handler = MethodHandles.insertArguments(RETRY, 0, target)
+            .asCollector(Object[].class, type.parameterCount())
+            .asType(type.insertParameterTypes(0, RuntimeException.class));
+        return MethodHandles.catchException(target, RuntimeException.class, handler);
+    }
+
+    private static Object retry(final MethodHandle target, final RuntimeException thrown, final Object[] args) throws Throwable {
+        if (!needsPause(thrown)) {
+            throw thrown;
+        }
+        return paused(() -> target.invokeWithArguments(args));
+    }
+
+    /** Region threaded code also answers a background thread with "not supported" or has no region data for it. */
+    private static boolean needsPause(final @Nullable Throwable thrown) {
+        return (thrown instanceof MainThread.NeedsPause || thrown instanceof UnsupportedOperationException || thrown instanceof NullPointerException)
+            && MainThread.isBackground();
+    }
+
+    private interface Call {
+        Object run() throws Throwable;
+    }
+
+    private static Object paused(final Call call) throws Throwable {
+        final Throwable[] failure = new Throwable[1];
+        final Object result = MainThread.callFromBackground(() -> {
+            try {
+                return call.run();
+            } catch (final Throwable e) {
+                failure[0] = e;
+                return null;
+            }
+        });
+        if (failure[0] != null) {
+            throw failure[0];
+        }
+        return result;
     }
 
     private static @Nullable Object enter(final Step[] plan, final Object[] args) {
@@ -232,6 +284,14 @@ public final class CallSites {
             return NO_STEPS;
         }
         final List<Step> steps = new ArrayList<>();
+        if (org.bukkit.entity.Player.class.isAssignableFrom(owner) && REFUSED_LATE.contains(name)) {
+            steps.add(args -> {
+                if (MainThread.isBackground()) {
+                    throw new MainThread.NeedsPause(name);
+                }
+                return MISS;
+            });
+        }
         final int first = isStatic ? 0 : 1;
         if (!isStatic && canBeBound(owner)) {
             steps.add(ifBound(0));
@@ -308,6 +368,20 @@ public final class CallSites {
             System.arraycopy(all, 0, withReceiver, 1, all.length);
             all = withReceiver;
         }
+        final Object[] target = all;
+        try {
+            return reflect(invoke, method, receiver, args, plan, target);
+        } catch (final MainThread.NeedsPause e) {
+            return paused(() -> reflect(invoke, method, receiver, args, plan, target));
+        } catch (final java.lang.reflect.InvocationTargetException e) {
+            if (!needsPause(e.getCause())) {
+                throw e;
+            }
+            return paused(() -> reflect(invoke, method, receiver, args, plan, target));
+        }
+    }
+
+    private static Object reflect(final MethodHandle invoke, final Method method, final Object receiver, final Object[] args, final Step[] plan, final Object[] all) throws Throwable {
         final Object previous = enter(plan, all);
         try {
             return (Object) invoke.invokeExact(method, receiver, args);
@@ -330,10 +404,7 @@ public final class CallSites {
             return handle;
         }
         final Step[] plan = plan(owner, name, params, isStatic);
-        if (plan.length == 0) {
-            return handle;
-        }
-        final MethodHandle guarded = guard(handle.asFixedArity(), plan);
+        final MethodHandle guarded = retrying(guard(handle.asFixedArity(), plan), name);
         return handle.isVarargsCollector() ? guarded.asVarargsCollector(handle.type().parameterType(handle.type().parameterCount() - 1)) : guarded;
     }
 

@@ -25,7 +25,7 @@ public final class Internals {
 
     /** The same object for whichever thread is the main thread right now, the one that also started the server. */
     public static Thread currentThread() {
-        if (MainThread.isCurrent()) {
+        if (MainThread.isPrimary()) {
             final MinecraftServer server = MinecraftServer.getServer();
             if (server != null) {
                 return server.getRunningThread();

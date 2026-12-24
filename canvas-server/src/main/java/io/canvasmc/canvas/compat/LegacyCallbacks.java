@@ -123,7 +123,7 @@ public final class LegacyCallbacks {
      * run there too. Does nothing when the caller is not the main thread.
      */
     public static <T> CompletableFuture<T> completeOnMain(final CompletableFuture<T> future) {
-        if (!MainThread.isActive() || !MainThread.isCurrent()) {
+        if (!MainThread.isActive() || !MainThread.isPrimary()) {
             return future;
         }
         final CompletableFuture<T> ret = new CompletableFuture<>();

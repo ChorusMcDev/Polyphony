@@ -85,6 +85,7 @@ public class TickGuard {
     }
 
     private static void ensureIsTickThread(final String reason) {
+        if (io.canvasmc.canvas.compat.MainThread.allowsFromBackground(reason)) return; // Compat
         if (!TickThread.isTickThread()) {
             LOGGER.error("Thread failed main thread check: {}, context={}", reason, getThreadContext(), new Throwable());
             throw new IllegalStateException(reason);

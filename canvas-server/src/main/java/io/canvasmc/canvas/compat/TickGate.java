@@ -101,6 +101,36 @@ final class TickGate {
         }
     }
 
+    /** {@link #enter} for a background thread, which gives up after a while so that it can look at who has the gate. */
+    static boolean tryEnter(final long nanos) {
+        boolean interrupted = false;
+        LOCK.lock();
+        try {
+            othersWaiting++;
+            changed();
+            long left = nanos;
+            while ((taken || ticks != 0) && left > 0) {
+                try {
+                    left = CHANGED.awaitNanos(left);
+                } catch (final InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            othersWaiting--;
+            final boolean entered = !taken && ticks == 0;
+            if (entered) {
+                taken = true;
+            }
+            changed();
+            return entered;
+        } finally {
+            LOCK.unlock();
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     static void leave() {
         LOCK.lock();
         try {

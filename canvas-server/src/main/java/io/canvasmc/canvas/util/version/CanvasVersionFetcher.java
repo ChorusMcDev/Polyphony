@@ -1,15 +1,11 @@
 package io.canvasmc.canvas.util.version;
 
 import com.destroystokyo.paper.util.VersionFetcher;
-import io.canvasmc.canvas.ClientV2;
-import io.canvasmc.canvas.GlobalConfiguration;
-import io.canvasmc.canvas.util.Util;
 import io.papermc.paper.ServerBuildInfo;
 import io.papermc.paper.ServerBuildInfoImpl;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.List;
-import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
@@ -17,7 +13,6 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import oshi.SystemInfo;
@@ -34,15 +29,12 @@ import static net.kyori.adventure.text.Component.text;
 @NullMarked
 public class CanvasVersionFetcher implements VersionFetcher {
 
-    private static final TextColor RED = TextColor.color(0xFF5300);
-    private static final TextColor YELLOW = TextColor.color(0xFFCD00);
-    private static final TextColor GREEN = TextColor.color(0x4DE54D);
 
-    private static final TextColor HEADER = TextColor.color(240, 106, 72);
-    private static final TextColor PRIMARY = TextColor.color(200, 69, 32);
-    private static final TextColor SECONDARY = TextColor.color(242, 144, 110);
-    private static final TextColor INFORMATION = TextColor.color(252, 221, 213);
-    private static final TextColor LIST = TextColor.color(122, 32, 10);
+    private static final TextColor HEADER = TextColor.color(185, 138, 224);
+    private static final TextColor PRIMARY = TextColor.color(143, 92, 189);
+    private static final TextColor SECONDARY = TextColor.color(234, 184, 238);
+    private static final TextColor INFORMATION = TextColor.color(247, 239, 196);
+    private static final TextColor LIST = TextColor.color(107, 63, 151);
 
     private static final AtomicBoolean USE_CACHE = new AtomicBoolean(true);
 
@@ -81,9 +73,7 @@ public class CanvasVersionFetcher implements VersionFetcher {
 
         TextComponent brandHoverText = Component.textOfChildren(
             text(buildInfo.brandName(), HEADER, TextDecoration.BOLD),
-            text(" made by ", PRIMARY),
-            text(buildInfo.brandVendor().orElse("Unknown Vendor"), HEADER, TextDecoration.BOLD),
-            text("\nOther Contributors:\n", PRIMARY),
+            text(", built on Canvas by the Canvas Team and\n", PRIMARY),
             contributors
         );
         TextComponent brandComponent = text(buildInfo.brandName(), HEADER, TextDecoration.BOLD);
@@ -102,41 +92,20 @@ public class CanvasVersionFetcher implements VersionFetcher {
         builder.append(text(buildInfo.minecraftVersionName(), HEADER));
         builder.append(text(" | ", HEADER, TextDecoration.BOLD));
 
-        builder.append(text(buildInfo.gitBranch().orElse("(Unknown Git Branch)"), SECONDARY));
-
-        if (buildInfo.buildNumber().isPresent()) {
-            builder.append(text("#", HEADER));
-            builder.append(text(buildInfo.buildNumber().getAsInt(), SECONDARY));
-            builder.append(text(" [", HEADER));
-
-            String url = "https://github.com/CraftCanvasMC/Canvas/";
-            String commit = buildInfo.gitCommit().orElse("Unknown Commit");
-
-            if (buildInfo.gitCommit().isPresent()) {
-                url = url + "commit/" + commit;
-            }
-
-            builder.append(text(commit, INFORMATION)
-                .hoverEvent(HoverEvent.showText(text("Click to view commit", SECONDARY)))
-                .clickEvent(ClickEvent.openUrl(url))
-            );
-            builder.append(text("]", HEADER));
-        }
-        else {
-            builder.append(text("-", HEADER));
-            builder.append(text("(DEV)", SECONDARY));
-        }
-
+        // Compat start - our own version, and the Canvas state it is built on
+        final java.util.Optional<java.util.jar.Attributes> manifest = java.util.Optional.ofNullable(io.papermc.paper.util.JarManifests.manifest(org.bukkit.craftbukkit.CraftServer.class))
+            .map(java.util.jar.Manifest::getMainAttributes);
+        builder.append(text(manifest.map(m -> m.getValue("Polyphony-Version")).orElse("(DEV)"), SECONDARY));
+        builder.append(text(" [", HEADER));
+        builder.append(text(buildInfo.gitCommit().orElse("unknown commit"), INFORMATION));
+        builder.append(text("]", HEADER));
         builder.append(text(" | ", HEADER, TextDecoration.BOLD));
-
-        final Status status = computeStatus();
-        if (!status.isError()) {
-            // if we passed once, we don't really need to do this again
-            // because the data is consistent throughout the runtime
-            USE_CACHE.set(false);
-        }
-
-        builder.append(status.getStatus());
+        final String canvas = manifest.map(m -> m.getValue("Canvas-Commit")).orElse("");
+        builder.append(text("based on Canvas " + (canvas.length() < 7 ? "" : canvas.substring(0, 7)), INFORMATION)
+            .hoverEvent(HoverEvent.showText(text("Click to view the Canvas commit", SECONDARY)))
+            .clickEvent(ClickEvent.openUrl("https://github.com/CraftCanvasMC/Canvas/commit/" + canvas)));
+        USE_CACHE.set(false); // the same for as long as the server runs
+        // Compat end
         builder.append(text("\n"));
 
         builder.append(text(">> ", LIST, TextDecoration.BOLD));
@@ -203,31 +172,6 @@ public class CanvasVersionFetcher implements VersionFetcher {
         return builder.build();
     }
 
-    private Status computeStatus() {
-        final ServerBuildInfo buildInfo = ServerBuildInfo.buildInfo();
-        final OptionalInt buildNumber = buildInfo.buildNumber();
-
-        if (buildNumber.isEmpty()) {
-            return new LocalStatus();
-        }
-
-        final int localNum = buildNumber.getAsInt();
-        try {
-            ClientV2.Build build = Util.CANVAS_CLIENT.getLatestBuild(buildInfo.minecraftVersionId(), true);
-            final int distance = build.buildNumber() - localNum;
-
-            return switch (GlobalConfiguration.getBuildStatus()) {
-                case LOCAL -> new LocalStatus();
-                case STABLE -> new StableStatus(distance);
-                case EXPERIMENTAL -> new BetaStatus(distance);
-                case UNKNOWN -> new ErrorStatus();
-            };
-        } catch (Throwable thrown) {
-            GlobalConfiguration.LOGGER.error("Error parsing version information from CanvasMC's Jenkins API", thrown);
-            return new ErrorStatus();
-        }
-    }
-
     private static TextComponent formatList(final List<String> inputArguments) {
         final TextComponent.Builder builder = text();
 
@@ -242,77 +186,5 @@ public class CanvasVersionFetcher implements VersionFetcher {
         builder.append(text("]", LIST));
 
         return builder.build();
-    }
-
-    private interface Status {
-        Component getStatus();
-
-        boolean isError();
-    }
-
-    private static class ErrorStatus implements Status {
-        @Contract(value = " -> new", pure = true)
-        @Override
-        public Component getStatus() {
-            return text("ERROR", RED, TextDecoration.BOLD);
-        }
-
-        @Override
-        public boolean isError() {
-            return true;
-        }
-    }
-
-    private static class LocalStatus implements Status {
-        @Contract(value = " -> new", pure = true)
-        @Override
-        public Component getStatus() {
-            return text("DEV", RED, TextDecoration.BOLD);
-        }
-
-        @Override
-        public boolean isError() {
-            return false;
-        }
-    }
-
-    private record BetaStatus(int distance) implements Status {
-        @Contract(value = " -> new", pure = true)
-        @Override
-        public Component getStatus() {
-            TextComponent base = text("BETA", YELLOW, TextDecoration.BOLD);
-            if (distance > 0) {
-                base = base.hoverEvent(HoverEvent.showText(text("You are " + distance + " builds out of date, please update ASAP!", YELLOW)));
-            }
-            else {
-                base = base.hoverEvent(HoverEvent.showText(text("You are on the latest version! :)", GREEN)));
-            }
-            return base;
-        }
-
-        @Override
-        public boolean isError() {
-            return false;
-        }
-    }
-
-    private record StableStatus(int distance) implements Status {
-        @Contract(value = " -> new", pure = true)
-        @Override
-        public Component getStatus() {
-            TextComponent base = text("STABLE", GREEN, TextDecoration.BOLD);
-            if (distance > 0) {
-                base = base.hoverEvent(HoverEvent.showText(text("You are " + distance + " builds out of date, please update ASAP!", YELLOW)));
-            }
-            else {
-                base = base.hoverEvent(HoverEvent.showText(text("You are on the latest version! :)", GREEN)));
-            }
-            return base;
-        }
-
-        @Override
-        public boolean isError() {
-            return false;
-        }
     }
 }

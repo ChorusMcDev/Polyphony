@@ -383,7 +383,7 @@ index ccfbec958e65b8cccabd5d6421ab9de50d00bd17..678cde052d874e9497fb2e333ac436ff
              return null;
          }
 diff --git a/io/papermc/paper/threadedregions/RegionizedServer.java b/io/papermc/paper/threadedregions/RegionizedServer.java
-index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..852278046400c8f17c6421adca86c170ff331458 100644
+index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..3e44336c576aee1e28d86c5d4b091d0385a7b321 100644
 --- a/io/papermc/paper/threadedregions/RegionizedServer.java
 +++ b/io/papermc/paper/threadedregions/RegionizedServer.java
 @@ -106,7 +106,7 @@ public final class RegionizedServer {
@@ -404,7 +404,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..852278046400c8f17c6421adca86c170
              run.run();
              return;
          }
-@@ -165,8 +165,15 @@ public final class RegionizedServer {
+@@ -165,8 +165,16 @@ public final class RegionizedServer {
          return INSTANCE.tickHandle == TickRegionScheduler.getCurrentTickingTask();
      }
  
@@ -418,10 +418,11 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..852278046400c8f17c6421adca86c170
      public static void ensureGlobalTickThread(final String reason) {
 -        if (!isGlobalTickThread()) {
 +        if (!ownsGlobalState()) { // Compat
++            if (io.canvasmc.canvas.compat.MainThread.allowsFromBackground(reason)) return; // Compat
              LOGGER.error(reason, new Throwable()); // Canvas - log ts like TickThread does
              throw new IllegalStateException(reason);
          }
-@@ -265,6 +272,15 @@ public final class RegionizedServer {
+@@ -265,6 +273,15 @@ public final class RegionizedServer {
          final DedicatedServer minecraftServer = (DedicatedServer) MinecraftServer.getServer();
  
          ++this.tickCount;
@@ -437,7 +438,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..852278046400c8f17c6421adca86c170
  
          // expire invalid click command callbacks
          ClickCallbackProviderImpl.ADVENTURE_CLICK_MANAGER.handleQueue((int)this.tickCount); // Paper // Folia - region threading - moved to global tick
-@@ -272,6 +288,8 @@ public final class RegionizedServer {
+@@ -272,6 +289,8 @@ public final class RegionizedServer {
  
          // scheduler
          ((FoliaGlobalRegionScheduler)Bukkit.getGlobalRegionScheduler()).tick();
@@ -446,7 +447,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..852278046400c8f17c6421adca86c170
  
          // clock tick
          this.tickClocks();
-@@ -318,6 +336,34 @@ public final class RegionizedServer {
+@@ -318,6 +337,34 @@ public final class RegionizedServer {
              minecraftServer.jsonRpcServer.tick();
          }
          // Canvas end - region threading
@@ -1631,10 +1632,10 @@ index b9c21d0800adbe46123911b8d261a7e980e9ac8e..76bd1b4d855f0f1810dfcc5479b78b23
                      // Folia start - region threading
                      .moonrise$getChunkTaskScheduler().scheduleChunkLoad( // Paper - rewrite chunk system
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf19dad665 100644
+index b284aef3a28b5810ecc40660615ce44af8bd6e07..697f9832d3732872282b5ddf4054e9da60afc2fa 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -99,6 +99,21 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -99,6 +99,25 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      }
  
      private ChunkAccess syncLoad(final int chunkX, final int chunkZ, final ChunkStatus toStatus) {
@@ -1642,6 +1643,10 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
 +        if (io.canvasmc.canvas.compat.MainThread.reachesOut(this.level, chunkX, chunkZ)) {
 +            return io.canvasmc.canvas.compat.MainThread.call(() -> this.syncLoad(chunkX, chunkZ, toStatus));
 +        }
++        return io.canvasmc.canvas.compat.MainThread.asPrimary(() -> this.compat$syncLoad(chunkX, chunkZ, toStatus));
++    }
++
++    private ChunkAccess compat$syncLoad(final int chunkX, final int chunkZ, final ChunkStatus toStatus) {
 +        // the wait below runs the tasks of the current region, so it has to be the one with this chunk
 +        final Object compatBefore = io.canvasmc.canvas.compat.MainThread.enterChunk(this.level, chunkX, chunkZ);
 +        try {
@@ -1656,7 +1661,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
          // Folia start - region threading
          if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
              ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, chunkX, chunkZ, "Cannot asynchronously load chunks");
-@@ -355,29 +370,40 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -355,29 +374,44 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      public CompletableFuture<ChunkResult<ChunkAccess>> getChunkFuture(final int chunkX, final int chunkZ,
                                                                        final ChunkStatus toStatus,
                                                                        final boolean create) {
@@ -1692,6 +1697,10 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
 +    }
 +
 +    private CompletableFuture<ChunkResult<ChunkAccess>> compat$chunkFuture(final int chunkX, final int chunkZ, final ChunkStatus toStatus, final boolean create, final boolean wait) {
++        return io.canvasmc.canvas.compat.MainThread.asPrimary(() -> this.compat$chunkFuture0(chunkX, chunkZ, toStatus, create, wait));
++    }
++
++    private CompletableFuture<ChunkResult<ChunkAccess>> compat$chunkFuture0(final int chunkX, final int chunkZ, final ChunkStatus toStatus, final boolean create, final boolean wait) {
 +        final Object previous = io.canvasmc.canvas.compat.MainThread.enterChunk(this.level, chunkX, chunkZ);
 +        try {
 +            final CompletableFuture<ChunkResult<ChunkAccess>> ret = this.getChunkFutureInternal(chunkX, chunkZ, toStatus, create, wait);
@@ -1712,7 +1721,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
          return this.getChunkFutureInternal(chunkX, chunkZ, toStatus, create, false);
      }
  
-@@ -830,6 +856,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -830,6 +864,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
          // Folia start - region threading
          @Override
          public <V> CompletableFuture<V> submit(java.util.function.Supplier<V> task) {
@@ -1720,7 +1729,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
              if (true) {
                  throw new UnsupportedOperationException("Unsupported in region threading");
              }
-@@ -838,6 +865,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -838,6 +873,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
          @Override
          public CompletableFuture<Void> submit(Runnable task) {
@@ -1728,7 +1737,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
              if (true) {
                  throw new UnsupportedOperationException("Unsupported in region threading");
              }
-@@ -846,6 +874,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -846,6 +882,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
          @Override
          public void schedule(Runnable runnable) {
@@ -1736,7 +1745,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
              if (true) {
                  throw new UnsupportedOperationException("Unsupported in region threading");
              }
-@@ -854,6 +883,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -854,6 +891,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
          @Override
          public void executeBlocking(Runnable runnable) {
@@ -1744,7 +1753,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
              if (true) {
                  throw new UnsupportedOperationException("Unsupported in region threading");
              }
-@@ -862,6 +892,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -862,6 +900,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
          @Override
          public void execute(Runnable runnable) {
@@ -1752,7 +1761,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
              if (true) {
                  throw new UnsupportedOperationException("Unsupported in region threading");
              }
-@@ -870,6 +901,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -870,6 +909,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
          @Override
          public void executeIfPossible(Runnable runnable) {
@@ -1760,7 +1769,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..a7938ca2d90485255b60bd33b755a5cf
              if (true) {
                  throw new UnsupportedOperationException("Unsupported in region threading");
              }
-@@ -884,6 +916,17 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -884,6 +924,17 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
          @Override
          protected boolean pollTask() {
@@ -2703,7 +2712,7 @@ index 2fa46f2713e196e3e45f1efdd70115ea02e8ea41..b953df2d3546e2902cb011cb3ee8d035
              return false;
          }
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index efd96233c38aead140fefe8b1596d291485dc6a7..ee9e7c01396dc9b3fc5cddd47e4bff8aeb27bd19 100644
+index efd96233c38aead140fefe8b1596d291485dc6a7..712018d3b2eb88b1464e35390d731d62f75f26a5 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -840,6 +840,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
@@ -2718,6 +2727,15 @@ index efd96233c38aead140fefe8b1596d291485dc6a7..ee9e7c01396dc9b3fc5cddd47e4bff8a
          if (ret == null) {
              return ret;
          }
+@@ -1026,7 +1031,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         // CraftBukkit start - tree generation
+         // Folia & Canvas start - region threading
+         final io.papermc.paper.threadedregions.RegionizedWorldData worldData = this.getCurrentWorldData();
+-        if (worldData.captureTreeGeneration) {
++        if (worldData != null && worldData.captureTreeGeneration) { // Compat - null for a background thread
+             CraftBlockState previous = worldData.capturedBlockStates.get(pos);
+         // Folia & Canvas end - region threading
+             if (previous != null) {
 @@ -1085,6 +1090,17 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
  
      @Override
@@ -2736,6 +2754,15 @@ index efd96233c38aead140fefe8b1596d291485dc6a7..ee9e7c01396dc9b3fc5cddd47e4bff8a
          ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)this, pos, "Updating block asynchronously"); // Folia - region threading
          final io.papermc.paper.threadedregions.RegionizedWorldData worldData = this.getCurrentWorldData(); // Folia - region threading
          // CraftBukkit start - tree generation
+@@ -1417,7 +1433,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         // CraftBukkit start - tree generation
+         // Folia & Canvas start - region threading
+         final io.papermc.paper.threadedregions.RegionizedWorldData worldData = this.getCurrentWorldData();
+-        if (worldData.captureTreeGeneration) {
++        if (worldData != null && worldData.captureTreeGeneration) { // Compat - null for a background thread
+             CraftBlockState previous = worldData.capturedBlockStates.get(pos); // Paper
+         // Folia & Canvas end - region threading
+             if (previous != null) {
 @@ -1621,6 +1637,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          int writeIdx = 0;
  
@@ -2744,6 +2771,15 @@ index efd96233c38aead140fefe8b1596d291485dc6a7..ee9e7c01396dc9b3fc5cddd47e4bff8a
              TickingBlockEntity ticker = blockEntityTickers.get(readIdx);
  
              if (ticker.isRemoved()) {
+@@ -1840,7 +1857,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         net.minecraft.world.level.block.entity.BlockEntity blockEntity;
+         // Folia & Canvas start - region threading
+         final io.papermc.paper.threadedregions.RegionizedWorldData worldData = this.getCurrentWorldData();
+-        if (!worldData.capturedBlockEntities.isEmpty() && (blockEntity = worldData.capturedBlockEntities.get(pos)) != null) {
++        if (worldData != null && !worldData.capturedBlockEntities.isEmpty() && (blockEntity = worldData.capturedBlockEntities.get(pos)) != null) {
+         // Folia & Canvas end - region threading
+             return blockEntity;
+         }
 @@ -1855,6 +1872,17 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
      }
  
@@ -2805,6 +2841,18 @@ index efd96233c38aead140fefe8b1596d291485dc6a7..ee9e7c01396dc9b3fc5cddd47e4bff8a
          ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, boundingBox, "Cannot getEntities asynchronously"); // Folia - region threading
          if (entityTypeTest instanceof net.minecraft.world.entity.EntityType<T> byType) {
              if (maxCount != Integer.MAX_VALUE) {
+@@ -2127,7 +2177,10 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     // Folia start - region threading
+     @Override
+     public long getRedstoneGameTime() {
+-        return this.getCurrentWorldData().getRedstoneGameTime();
++        // Compat start - null for a background thread
++        final io.papermc.paper.threadedregions.RegionizedWorldData worldData = this.getCurrentWorldData();
++        return worldData == null ? this.getLevelData().getGameTime() : worldData.getRedstoneGameTime();
++        // Compat end
+     }
+ 
+     @Override
 diff --git a/net/minecraft/world/level/block/CommandBlock.java b/net/minecraft/world/level/block/CommandBlock.java
 index bb492e379e09333ac95cf145fec48d10291a04cc..9631473c84017911ced01b01461394723130840e 100644
 --- a/net/minecraft/world/level/block/CommandBlock.java
