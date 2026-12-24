@@ -1,0 +1,34 @@
+# Changelog
+
+## 0.1.0
+
+First public version, for Minecraft 26.3 and Java 25.
+
+> **In testing, not production ready.** Try it with a copy of your world, not on a live server.
+
+**What it does**
+- Based on Canvas, a fork of Folia: parts of the world that are far apart tick at the same time on different threads.
+- Plugins without Folia support run in compatibility mode, without changes to the plugin. Only the regions a plugin touches pause.
+- `/polyphony`, a `/tps` that shows every region, and a mark in `/plugins` for plugins in compatibility mode.
+
+**Speed**
+- Mobs, the locator bar, biome lookups and world generation take less work than in Canvas, with the same results.
+
+**Fixed compared to Paper**
+- Players on a slow connection are no longer kicked with "Timed out" while they join.
+
+**Checked against Paper**
+- All 13,451 public API methods: 99.8% behave the same on the main thread and 99.5% on background threads, without expected differences.
+- Players with 1.8.8, 1.12.2 and 1.21.4 through ViaVersion, ViaBackwards and ViaRewind.
+- FastAsyncWorldEdit: copy, cut, paste, move, stack and undo with chests, signs, spawners and hoppers.
+
+**Known limits**
+- One crowded place is one region and uses one thread.
+- Not yet tested over several days or with larger groups of real players.
+- OpenJ9 (IBM Semeru) cannot unpack the jar. Use a normal Java 25, such as Eclipse Temurin.
+
+**Start it**
+
+```bash
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.0.jar nogui
+```

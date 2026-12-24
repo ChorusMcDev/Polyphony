@@ -83,4 +83,5 @@ Measured once each with 100 simulated players and 10 GB:
 - **One crowded place** is one region and uses one thread. More cores do not help there.
 - **Timers:** when one region is slow, plugin timers keep their normal speed. After a freeze, Paper makes up the missed ticks quickly, Polyphony skips them.
 - **Unusual plugins can fail:** those that call server internals directly, load code with their own class loader or build method handles in unusual ways.
+- **OpenJ9 (IBM Semeru):** use a normal Java 25 instead, such as Eclipse Temurin. OpenJ9 25.0.5 fails while unpacking the server on the first start, with "block overrun". Paper's jar fails the same way.
 - **Stability over days** and larger groups of real players are not tested yet.

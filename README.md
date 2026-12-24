@@ -9,6 +9,11 @@
 
 <p align="center">Minecraft 26.3 · Java 25 · GPL-3.0 · made for the Chorus network</p>
 
+<p align="center">
+  <a href="https://github.com/ChorusMcDev/Polyphony/releases"><img src="https://img.shields.io/github/v/release/ChorusMcDev/Polyphony?include_prereleases&label=download" alt="Newest release"></a>
+  <a href="https://github.com/ChorusMcDev/Polyphony/actions/workflows/release.yml"><img src="https://github.com/ChorusMcDev/Polyphony/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
+</p>
+
 > [!WARNING]
 > Polyphony is in testing and **not production ready**. Try it with a copy of your world, not on a live server.
 
@@ -19,17 +24,22 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 - **Keeps your plugins:** plugins without Folia support run in compatibility mode, without changes to the plugin
 - **Full speed for Folia plugins:** they skip the compatibility layer and run in parallel
 - **Tested against Paper:** all 13,451 public API methods are run on both servers and compared
+- **Old clients:** 1.8.8, 1.12.2 and 1.21.4 tested through ViaVersion, ViaBackwards and ViaRewind
 
 ## Quick start
 
-You need Java 25 and a jar you [built yourself](#build) or got from the team.
+1. Install Java 25, for example [Eclipse Temurin](https://adoptium.net/temurin/releases/?version=25). OpenJ9 does not work.
+2. Download the jar from the [releases](https://github.com/ChorusMcDev/Polyphony/releases). What changed is in the [changelog](CHANGELOG.md).
+3. Start it:
 
 ```bash
-java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony.jar nogui
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.0.jar nogui
 ```
 
 The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
 Settings, commands and what compatibility mode does are explained in [DOCS.md](DOCS.md).
+
+To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.0.jar --repo ChorusMcDev/Polyphony`.
 
 ## Comparison
 
@@ -87,12 +97,13 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 
 | Paper's public API methods (13,451, all tested) that behave the same | Main thread | Background threads |
 |---|---:|---:|
-| Everything counted | 99.42% and 99.60% | 98.91% and 98.99% |
-| Without expected differences, such as the server's name or random results | 99.61% and 99.79% | 99.46% and 99.50% |
+| Everything counted | 99.57% and 99.59% | 98.84% and 99.00% |
+| Without expected differences, such as the server's name or random results | 99.76% and 99.78% | 99.50% and 99.52% |
 
 - Two numbers are two runs. The second row also leaves out calls from background threads that work here but not on Paper, and values that differ only because a tick passed during the call.
 - We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. In the first full run, 160 of 9,295 test steps gave a different result. We went through them, fixed the real bugs and ran most of the affected groups again. What we saw there afterwards was random values, their order or timing, and one differently worded Java error.
-- The speed was measured on builds shortly before the current one, the API methods on the current one.
+- The speed was measured on builds from before 0.1.0. On another, faster machine, later changes raised the crowded result from 11.3 and 11.4 to 11.9 and 12.0 TPS.
+- The API methods were measured on the last build before 0.1.0, which differs in how block data is read from background threads.
 - Plugins that reach deep into server internals or load code in unusual ways can still fail.
 
 ### Which one should you use?
@@ -111,11 +122,13 @@ You need Git and Java 25.
 ./gradlew :canvas-server:createPaperclipJar
 ```
 
-The jar is written to `canvas-server/build/libs`. It holds only patches, no Minecraft code.
+The jar is written to `canvas-server/build/libs`. It holds patches and open source libraries, no Minecraft code.
+`scripts/smoke-test.sh <jar>` starts it once and stops it again. Releases are built and tested the same way by [GitHub Actions](.github/workflows/release.yml).
 
 ## More
 
 - [DOCS.md](DOCS.md): settings, commands, compatibility mode, known limits
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to report problems and change the code
 - [UPSTREAM.md](UPSTREAM.md): version numbers and how we follow Canvas
 - [SECURITY.md](SECURITY.md): how to report exploits

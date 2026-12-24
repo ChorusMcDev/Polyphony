@@ -8,6 +8,13 @@ Polyphony is a fork of [Canvas](https://github.com/CraftCanvasMC/Canvas) (itself
 - `/version` also names the Canvas commit it was built from, so a bug can be placed.
 - What plugins read (`Bukkit.getBukkitVersion()` and the like) keeps Paper's format, `26.3.build.N-stable`. Plugins parse it.
 
+## Making a release
+1. Set `polyphonyVersion` in `gradle.properties` and write a section with that number in `CHANGELOG.md`.
+2. Push to `main`, then push the tag: `git tag -s 26.3-0.1.0 -m "Polyphony 0.1.0"` and `git push origin 26.3-0.1.0`.
+3. GitHub Actions builds the jar, starts it once and publishes the release. It stops if the tag, the version or the changelog do not match.
+
+To try the build without publishing, start the "Release" workflow by hand. Versions 0.x are marked as pre-releases.
+
 ## Rules that keep merging easy
 - Our own code lives in its own package (`io.canvasmc.canvas.compat`). In files of others only short edits marked `// Compat`.
 - Canvas' packages and class names are not renamed. The brand is set in as few places as possible.
