@@ -188,6 +188,8 @@ public final class CallRewriter {
         return !name.equals("<init>") && (CallSites.isApi(owner.replace('/', '.'))
             // reflection would otherwise reach the API without passing through a call site
             || owner.equals("java/lang/reflect/Method") && name.equals("invoke")
+            // needs the handle of a real method, which the lookups below no longer give
+            || owner.equals("java/lang/invoke/LambdaMetafactory") && name.equals("metafactory")
             || owner.equals("java/lang/invoke/MethodHandles$Lookup") && (name.equals("findVirtual") || name.equals("findStatic") || name.equals("unreflect")));
     }
 

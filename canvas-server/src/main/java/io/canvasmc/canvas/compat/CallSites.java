@@ -69,6 +69,8 @@ public final class CallSites {
     private static final MethodHandle REFLECT;
     private static final MethodHandle FOUND;
     private static final MethodHandle UNREFLECTED;
+    private static final MethodHandle METAFACTORY;
+    private static final MethodHandle PROXY;
     private static final MethodHandle BRAND;
 
     static {
@@ -82,6 +84,8 @@ public final class CallSites {
             REFLECT = own.findStatic(CallSites.class, "reflect", MethodType.methodType(Object.class, MethodHandle.class, Method.class, Object.class, Object[].class));
             FOUND = own.findStatic(CallSites.class, "found", MethodType.methodType(MethodHandle.class, MethodHandle.class, MethodHandles.Lookup.class, Class.class, String.class, MethodType.class));
             UNREFLECTED = own.findStatic(CallSites.class, "unreflected", MethodType.methodType(MethodHandle.class, MethodHandle.class, MethodHandles.Lookup.class, Method.class));
+            METAFACTORY = own.findStatic(CallSites.class, "metafactory", MethodType.methodType(CallSite.class, MethodHandles.Lookup.class, String.class, MethodType.class, MethodType.class, MethodHandle.class, MethodType.class));
+            PROXY = own.findStatic(CallSites.class, "proxy", MethodType.methodType(Object.class, Class.class, MethodHandle.class, MethodType.class, Object[].class));
             BRAND = own.findStatic(CallSites.class, "isBrandCompatible", MethodType.methodType(boolean.class, io.papermc.paper.ServerBuildInfo.class, net.kyori.adventure.key.Key.class));
         } catch (final ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
@@ -118,6 +122,9 @@ public final class CallSites {
         if (type == Method.class && name.equals("invoke")) {
             // target is bound to the plugin's class, which keeps reflection's access checks as they were
             return MethodHandles.insertArguments(REFLECT, 0, target);
+        }
+        if (type == java.lang.invoke.LambdaMetafactory.class) {
+            return METAFACTORY;
         }
         if (type == MethodHandles.Lookup.class) {
             final MethodHandle wrap = name.equals("unreflect") ? UNREFLECTED : FOUND;
@@ -390,6 +397,22 @@ public final class CallSites {
         } finally {
             MainThread.exit(previous);
         }
+    }
+
+    /** LambdaMetafactory.metafactory as called by a plugin itself. It only takes handles of real methods, so ours become a proxy. */
+    private static CallSite metafactory(final MethodHandles.Lookup caller, final String name, final MethodType factory, final MethodType erased,
+                                        final MethodHandle method, final MethodType actual) throws Throwable {
+        try {
+            caller.revealDirect(method);
+        } catch (final IllegalArgumentException notDirect) {
+            final MethodHandle proxy = MethodHandles.insertArguments(PROXY, 0, factory.returnType(), method, actual);
+            return new ConstantCallSite(proxy.asCollector(Object[].class, factory.parameterCount()).asType(factory));
+        }
+        return java.lang.invoke.LambdaMetafactory.metafactory(caller, name, factory, erased, method, actual);
+    }
+
+    private static Object proxy(final Class<?> type, final MethodHandle method, final MethodType actual, final Object[] captured) {
+        return java.lang.invoke.MethodHandleProxies.asInterfaceInstance(type, MethodHandles.insertArguments(method, 0, captured).asType(actual));
     }
 
     /** Lookup.findVirtual and findStatic as called by a plugin. */
