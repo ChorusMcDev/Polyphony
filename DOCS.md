@@ -17,9 +17,14 @@ Coming from Canvas? `canvas-server.yml`, `canvas-worlds.yml` and `canvas-patch.y
 |---|---|
 | `/polyphony` | Main command, `/polyphony help` lists everything. `/canvas` works too |
 | `/polyphony reload` | Reads the Polyphony settings again |
-| `/tps` | As on Paper, shows the slowest region |
+| `/tps` | TPS of the slowest region, yours and all others, load and pauses. `/tps all`, `/tps region` and `/tps pauses` say more |
 | `/regiontps` | All regions in detail |
-| `/mspt`, `/restart` | As on Paper |
+| `/mspt` | Tick times of the slowest region and yours |
+| `/plugins` | As on Paper, with a `~` before plugins that run through the compatibility layer |
+| `/polyphony status` | Whether the compatibility layer is on, and who uses it |
+| `/polyphony pauses` | What made regions wait in the last minute, and which plugin |
+| `/polyphony plugin <name>` | How a plugin runs and how long regions waited for it |
+| `/restart` | As on Paper |
 | `/version` | Polyphony version and the Canvas state it is based on. Add this to every bug report |
 
 Permissions are named `polyphony.command.<name>`.
@@ -36,7 +41,7 @@ Polyphony: Essentials v2.22.1 is not marked folia-supported, running it in compa
 This is not an error. It means:
 
 - Its code never runs at the same time as other plugins in compatibility mode, so it can work as if there were one main thread.
-- Events that stay inside one region do not hold up the other regions. When a plugin needs more, for example in a timer or for a player far away, all regions pause until it is done.
+- Events that stay inside one region do not hold up the other regions. When a plugin needs more, for example in a timer or for a player far away, only the regions it touches pause. All of them pause only for calls about the whole world.
 - Calls that Folia removed work again, such as `BukkitScheduler`, `teleport`, scoreboards and `unloadWorld`.
 - Calls from the plugin's own background threads behave mostly as on Paper.
 

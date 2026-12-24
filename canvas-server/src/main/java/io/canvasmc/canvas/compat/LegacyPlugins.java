@@ -32,6 +32,15 @@ public final class LegacyPlugins {
         return Enabled.VALUE;
     }
 
+    /** The switches for finding out where a problem comes from, for {@code /polyphony status}. */
+    public static java.util.Map<String, Boolean> switches() {
+        final java.util.Map<String, Boolean> ret = new java.util.LinkedHashMap<>();
+        ret.put("Events stop only their own region (polyphony.ownRegionEvents)", MainThread.OWN_REGION_EVENTS);
+        ret.put("Plugin timers stop only regions they touch (polyphony.singleRegionPauses)", MainThread.SINGLE_REGIONS);
+        ret.put("Statistics file pauses.tsv (polyphony.pauseStats)", PauseStats.ENABLED);
+        return ret;
+    }
+
     public static boolean isLegacy(final @Nullable PluginMeta meta) {
         return meta != null && !meta.isFoliaSupported() && enabled();
     }

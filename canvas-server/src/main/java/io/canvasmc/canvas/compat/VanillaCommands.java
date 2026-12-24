@@ -2,7 +2,6 @@ package io.canvasmc.canvas.compat;
 
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.tree.CommandNode;
-import io.papermc.paper.command.brigadier.bukkit.BukkitCommandNode;
 import java.util.Set;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
@@ -30,7 +29,7 @@ public final class VanillaCommands {
             return false;
         }
         final CommandNode<CommandSourceStack> node = command.getContext().getNodes().get(0).getNode();
-        if ((Object) node instanceof BukkitCommandNode bukkit && bukkit.getBukkitCommand() instanceof PluginIdentifiableCommand) {
+        if (LegacyCallbacks.bukkitCommand(node) instanceof PluginIdentifiableCommand) {
             return false;
         }
         if (node.apiCommandMeta != null && !node.getName().endsWith("paper")) {
@@ -47,7 +46,7 @@ public final class VanillaCommands {
         if (!PAUSING.contains(name)) {
             return false;
         }
-        MainThread.run(perform);
+        MainThread.run("/" + name, perform);
         return true;
     }
 }

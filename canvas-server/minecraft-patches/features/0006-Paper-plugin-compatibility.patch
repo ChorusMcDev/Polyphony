@@ -181,10 +181,32 @@ index 82b442ba290dedcd2c76ef5830ed0f8a8d95fd8d..dca4e5d4031a7264aa6c1bab063eb5f9
          // Canvas end - region threading
  
 diff --git a/io/canvasmc/canvas/commands/CanvasCommands.java b/io/canvasmc/canvas/commands/CanvasCommands.java
-index c777f4416680da6ec868a5bb40805e5075406f1f..ce4cd2d5e533a9bdb434d74c673d12552933d1d1 100644
+index c777f4416680da6ec868a5bb40805e5075406f1f..4650dc1ee73923b1fe384da06b77dcdbfeed7576 100644
 --- a/io/canvasmc/canvas/commands/CanvasCommands.java
 +++ b/io/canvasmc/canvas/commands/CanvasCommands.java
-@@ -53,7 +53,7 @@ public class CanvasCommands {
+@@ -17,13 +17,14 @@ import static net.minecraft.commands.Commands.literal;
+ public class CanvasCommands {
+     public static final CanvasCommands INSTANCE;
+ 
+-    static final TextColor HEADER = TextColor.color(160, 90, 245);
+-    static final TextColor PRIMARY = TextColor.color(118, 52, 212);
+-    static final TextColor SECONDARY = TextColor.color(182, 118, 248);
+-    static final TextColor INFORMATION = TextColor.color(208, 168, 252);
+-    static final TextColor LIST = TextColor.color(62, 18, 148);
+-    static final TextColor ACCENT = TextColor.color(230, 200, 255);
+-    static final TextColor MUTED = TextColor.color(98, 52, 172);
++    // Compat - the colours of the logo, see Theme
++    static final TextColor HEADER = TextColor.color(0xF7EFC4);
++    static final TextColor PRIMARY = TextColor.color(0xB98AE0);
++    static final TextColor SECONDARY = TextColor.color(0xC583CF);
++    static final TextColor INFORMATION = TextColor.color(0xEAB8EE);
++    static final TextColor LIST = TextColor.color(0x9C6BC9);
++    static final TextColor ACCENT = TextColor.color(0xF7EFC4);
++    static final TextColor MUTED = TextColor.color(0x9C6BC9);
+ 
+     static {
+         INSTANCE = new CanvasCommands();
+@@ -53,7 +54,7 @@ public class CanvasCommands {
      }
  
      public static Predicate<CommandSourceStack> permission(final String node) {
@@ -193,7 +215,7 @@ index c777f4416680da6ec868a5bb40805e5075406f1f..ce4cd2d5e533a9bdb434d74c673d1255
      }
  
      private void internalRegister(final Class<? extends SubCommand> command) {
-@@ -72,7 +72,7 @@ public class CanvasCommands {
+@@ -72,7 +73,7 @@ public class CanvasCommands {
      }
  
      public void build(final CommandDispatcher<CommandSourceStack> dispatcher, final CommandBuildContext context) {
@@ -202,7 +224,7 @@ index c777f4416680da6ec868a5bb40805e5075406f1f..ce4cd2d5e533a9bdb434d74c673d1255
              .requires(source -> {
                  // the "base" is just the root command, "help" is builtin, so we need these hard coded
                  boolean canUse = permission("help").test(source);
-@@ -101,12 +101,14 @@ public class CanvasCommands {
+@@ -101,12 +102,14 @@ public class CanvasCommands {
                  dispatcher.register(sub.construct(literal(name)
                      .requires(permission(name)), context));
  
@@ -220,7 +242,7 @@ index c777f4416680da6ec868a5bb40805e5075406f1f..ce4cd2d5e533a9bdb434d74c673d1255
      }
  }
 diff --git a/io/canvasmc/canvas/commands/HelpCommand.java b/io/canvasmc/canvas/commands/HelpCommand.java
-index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac50632385 100644
+index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..21728aad3c5d7e38a91bbe10d3d258b5d780b206 100644
 --- a/io/canvasmc/canvas/commands/HelpCommand.java
 +++ b/io/canvasmc/canvas/commands/HelpCommand.java
 @@ -48,7 +48,7 @@ public class HelpCommand {
@@ -248,7 +270,21 @@ index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac
                  continue;
              }
  
-@@ -143,24 +143,21 @@ public class HelpCommand {
+@@ -118,11 +118,12 @@ public class HelpCommand {
+ 
+             final Component entry = Component.text()
+                 .append(Component.text("- ").color(LIST))
+-                .append(Component.text("/").color(SECONDARY))
++                .append(Component.text("/polyphony ").color(SECONDARY))
+                 .append(Component.text(name, PRIMARY)
+                     .decorate(TextDecoration.UNDERLINED)
+                     .hoverEvent(HoverEvent.showText(hoverText))
+                     .clickEvent(ClickEvent.callback((audience) -> audience.sendMessage(detailComponent))))
++                .append(Component.text(subCommand.getDescription() == null ? "" : "  " + subCommand.getDescription(), INFORMATION))
+                 .appendNewline()
+                 .build();
+ 
+@@ -143,24 +144,21 @@ public class HelpCommand {
                      Lists.asList(
                          ActionButton.create(
                              Component.text("Useful links"),
@@ -276,7 +312,7 @@ index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac
                                              ActionButton.builder(Component.text("Go back"))
                                                  .width(100)
                                                  .action(DialogAction.staticAction(ClickEvent.callback(GO_BACK_ACTION)))
-@@ -189,7 +186,7 @@ public class HelpCommand {
+@@ -189,7 +187,7 @@ public class HelpCommand {
  
          final TextComponent.Builder builder = Component.text()
              .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
@@ -285,7 +321,7 @@ index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac
              .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
              .appendNewline()
              .appendNewline();
-@@ -199,7 +196,7 @@ public class HelpCommand {
+@@ -199,12 +197,12 @@ public class HelpCommand {
              .appendNewline();
  
          builder.append(Component.text("  Permission   ", MUTED).decorate(TextDecoration.BOLD))
@@ -294,7 +330,13 @@ index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac
              .appendNewline();
  
          builder.append(Component.text("  Standalone   ", MUTED).decorate(TextDecoration.BOLD))
-@@ -222,8 +219,8 @@ public class HelpCommand {
+             .append(selfCmd
+-                ? Component.text("Yes ", TextColor.color(100, 220, 140)).append(Component.text("(/" + name + ", /canvas:" + name + ")", INFORMATION))
++                ? Component.text("Yes ", TextColor.color(100, 220, 140)).append(Component.text("(/" + name + ", /polyphony:" + name + ")", INFORMATION))
+                 : Component.text("No", TextColor.color(220, 100, 100)))
+             .appendNewline()
+             .appendNewline();
+@@ -222,8 +220,8 @@ public class HelpCommand {
          return subCommands.stream().map((subCommand) -> {
              final String description = subCommand.getDescription();
              final String name = subCommand.getName();
@@ -305,7 +347,7 @@ index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac
  
              // if source doesn't have permission, don't show
              if (!CanvasCommands.permission(name).test(context.getSource())) {
-@@ -252,7 +249,7 @@ public class HelpCommand {
+@@ -252,7 +250,7 @@ public class HelpCommand {
                                  ),
                                  DialogBody.plainMessage(
                                      Component.text(
@@ -314,15 +356,18 @@ index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac
                                          ACCENT
                                      )
                                  )
-@@ -276,7 +273,7 @@ public class HelpCommand {
+@@ -276,9 +274,9 @@ public class HelpCommand {
  
      private static Component getGradientForCanvasTitled(final String textContent) {
          return Util.gradient(
 -            "CanvasMC - " + textContent,
 +            "Polyphony - " + textContent,
              style -> style.decorate(TextDecoration.BOLD),
-             TextColor.color(0xFF635BFF), TextColor.color(0xFFFF5CCF)
+-            TextColor.color(0xFF635BFF), TextColor.color(0xFFFF5CCF)
++            TextColor.color(0xB98AE0), TextColor.color(0xEAB8EE), TextColor.color(0xF7EFC4)
          );
+     }
+ 
 diff --git a/io/canvasmc/canvas/commands/SubCommand.java b/io/canvasmc/canvas/commands/SubCommand.java
 index 558295060366f2590b3ebbdbfc53604d5d3fab2b..235cf15d209db2b165f6690439f5d0f4b66c5ee0 100644
 --- a/io/canvasmc/canvas/commands/SubCommand.java
@@ -571,7 +616,7 @@ index ccfbec958e65b8cccabd5d6421ab9de50d00bd17..678cde052d874e9497fb2e333ac436ff
              return null;
          }
 diff --git a/io/papermc/paper/threadedregions/RegionizedServer.java b/io/papermc/paper/threadedregions/RegionizedServer.java
-index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a83dbba54fcf409daea5d99bdf39f35a7f9b4334 100644
+index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..43d41fad50ab2f777029bb1e2e63fb2533a7a133 100644
 --- a/io/papermc/paper/threadedregions/RegionizedServer.java
 +++ b/io/papermc/paper/threadedregions/RegionizedServer.java
 @@ -106,7 +106,7 @@ public final class RegionizedServer {
@@ -610,7 +655,50 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a83dbba54fcf409daea5d99bdf39f35a
              LOGGER.error(reason, new Throwable()); // Canvas - log ts like TickThread does
              throw new IllegalStateException(reason);
          }
-@@ -265,6 +273,15 @@ public final class RegionizedServer {
+@@ -176,6 +184,29 @@ public final class RegionizedServer {
+         return INSTANCE.tickHandle;
+     }
+ 
++    // Compat start
++    private static final java.util.concurrent.atomic.AtomicInteger COMPAT_STARTS = new java.util.concurrent.atomic.AtomicInteger();
++
++    /**
++     * When a new region should tick first: right after the plugin tasks of this global tick, like the world on Paper. From the second tick on
++     * it has its own place between two global ticks, or all regions would wait for each other. So between two ticks of a task every region
++     * ticks once.
++     */
++    void compat$scheduleNewRegion(final TickRegionScheduler.RegionScheduleHandle handle) {
++        final long now = System.nanoTime();
++        final long period = TickRegionScheduler.getTimeBetweenTicks();
++        final long global = this.tickHandle.compat$scheduledStart();
++        if (global == ca.spottedleaf.common.util.TimeUtil.DEADLINE_NOT_SET) {
++            handle.updateScheduledStart(now + period);
++            return;
++        }
++        final long passed = Math.floorMod(now - global, period);
++        handle.updateScheduledStart(now + Math.max(period / 10L - passed, period / 50L));
++        final double spread = (COMPAT_STARTS.getAndIncrement() * 0.6180339887498949) % 1.0; // neighbours in this order are far apart
++        handle.compat$secondStart = now - passed + period + period / 10L + (long) (Math.abs(spread) * (period * 6L / 10L));
++    }
++    // Compat end
++
+     public static final class GlobalTickTickHandle extends TickRegionScheduler.RegionScheduleHandle {
+ 
+         private final RegionizedServer server;
+@@ -191,6 +222,12 @@ public final class RegionizedServer {
+         /**
+          * Only valid to call BEFORE scheduled!!!!
+          */
++        // Compat start
++        final long compat$scheduledStart() {
++            return this.getScheduledStart();
++        }
++        // Compat end
++
+         final void setInitialStart(final long start) {
+             if (this.scheduled.getAndSet(true)) {
+                 throw new IllegalStateException("Double scheduling global tick");
+@@ -265,6 +302,15 @@ public final class RegionizedServer {
          final DedicatedServer minecraftServer = (DedicatedServer) MinecraftServer.getServer();
  
          ++this.tickCount;
@@ -626,7 +714,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a83dbba54fcf409daea5d99bdf39f35a
  
          // expire invalid click command callbacks
          ClickCallbackProviderImpl.ADVENTURE_CLICK_MANAGER.handleQueue((int)this.tickCount); // Paper // Folia - region threading - moved to global tick
-@@ -272,6 +289,8 @@ public final class RegionizedServer {
+@@ -272,6 +318,8 @@ public final class RegionizedServer {
  
          // scheduler
          ((FoliaGlobalRegionScheduler)Bukkit.getGlobalRegionScheduler()).tick();
@@ -635,7 +723,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a83dbba54fcf409daea5d99bdf39f35a
  
          // clock tick
          this.tickClocks();
-@@ -318,6 +337,34 @@ public final class RegionizedServer {
+@@ -318,6 +366,34 @@ public final class RegionizedServer {
              minecraftServer.jsonRpcServer.tick();
          }
          // Canvas end - region threading
@@ -670,7 +758,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a83dbba54fcf409daea5d99bdf39f35a
      }
      // Canvas start - region threading
  
-@@ -662,7 +709,7 @@ public final class RegionizedServer {
+@@ -662,7 +738,7 @@ public final class RegionizedServer {
      private void tickTime(final ServerLevel world, final long tickCount) {
          if (!getGlobalTickData().getTickManager().doesRunGameElements()) return; // Canvas - region threading
          if (world.tickTime) {
@@ -692,7 +780,7 @@ index e2b0229548d4a5f687e25ee282f4114a93c89045..ece785987a2a318802a3105751926626
                  ServerGamePacketListenerImpl.DISCONNECT_TICKET, player.connection.disconnectPos,
                  ChunkHolderManager.MAX_TICKET_LEVEL,
 diff --git a/io/papermc/paper/threadedregions/TickRegionScheduler.java b/io/papermc/paper/threadedregions/TickRegionScheduler.java
-index 4f7fcf24563293faa7dea0eeeca64dda3dc4e071..0d776cc9e2cef1dbcf7aa2ee6dbc78973d68dbe8 100644
+index 4f7fcf24563293faa7dea0eeeca64dda3dc4e071..bc03d5265a1ea8d81c2460eef28aa6d8c2fe392c 100644
 --- a/io/papermc/paper/threadedregions/TickRegionScheduler.java
 +++ b/io/papermc/paper/threadedregions/TickRegionScheduler.java
 @@ -298,6 +298,12 @@ public final class TickRegionScheduler {
@@ -729,16 +817,25 @@ index 4f7fcf24563293faa7dea0eeeca64dda3dc4e071..0d776cc9e2cef1dbcf7aa2ee6dbc7897
  
          public TickThreadRunner(final ThreadGroup group, final Runnable run, final String name) {
              super(group, run, name);
-@@ -467,6 +480,17 @@ public final class TickRegionScheduler {
+@@ -437,6 +450,8 @@ public final class TickRegionScheduler {
+          * Subclasses should call this instead of {@link #setScheduledStart(long)} so that the tick schedule and
+          * scheduled start remain synchronised
+          */
++        long compat$secondStart; // Compat - when a new region ticks for the second time, or 0
++
+         protected final void updateScheduledStart(final long to) {
+             this.setScheduledStart(to);
+             this.tickSchedule.setLastPeriod(to == TimeUtil.DEADLINE_NOT_SET ? to : to - getTimeBetweenTicks()); // Canvas - region threading
+@@ -467,6 +482,17 @@ public final class TickRegionScheduler {
  
          @Override
          public final boolean runTasks(final BooleanSupplier canContinue) {
 +            // Compat start - wait while legacy plugin code runs
-+            io.canvasmc.canvas.compat.MainThread.beginTick();
++            io.canvasmc.canvas.compat.MainThread.beginTick(this.region);
 +            try {
 +                return this.runTasks0(canContinue);
 +            } finally {
-+                io.canvasmc.canvas.compat.MainThread.endTick();
++                io.canvasmc.canvas.compat.MainThread.endTick(this.region);
 +            }
 +        }
 +
@@ -747,16 +844,16 @@ index 4f7fcf24563293faa7dea0eeeca64dda3dc4e071..0d776cc9e2cef1dbcf7aa2ee6dbc7897
              if (this.cancelled.get()) {
                  return false;
              }
-@@ -522,6 +546,17 @@ public final class TickRegionScheduler {
+@@ -522,6 +548,17 @@ public final class TickRegionScheduler {
  
          @Override
          public final boolean runTick() {
 +            // Compat start - wait while legacy plugin code runs
-+            io.canvasmc.canvas.compat.MainThread.beginTick();
++            io.canvasmc.canvas.compat.MainThread.beginTick(this.region);
 +            try {
 +                return this.runTick0();
 +            } finally {
-+                io.canvasmc.canvas.compat.MainThread.endTick();
++                io.canvasmc.canvas.compat.MainThread.endTick(this.region);
 +            }
 +        }
 +
@@ -765,14 +862,62 @@ index 4f7fcf24563293faa7dea0eeeca64dda3dc4e071..0d776cc9e2cef1dbcf7aa2ee6dbc7897
              // Remember, we are supposed use setScheduledStart if we return true here, otherwise
              // the scheduler will try to schedule for the same time.
              if (this.cancelled.get()) {
-@@ -609,6 +644,7 @@ public final class TickRegionScheduler {
+@@ -600,6 +637,12 @@ public final class TickRegionScheduler {
+                 // Canvas start - region threading
+                 this.tickSchedule.advanceBy(tickCount, deadlineFuture);
+                 this.setScheduledStart(TimeUtil.getGreatestTime(tickEnd, this.tickSchedule.getDeadline(deadlineFuture)));
++                // Compat start
++                if (this.compat$secondStart != 0L) {
++                    this.updateScheduledStart(TimeUtil.getGreatestTime(tickEnd, this.compat$secondStart));
++                    this.compat$secondStart = 0L;
++                }
++                // Compat end
+                 // Canvas end - region threading
+ 
+                 final TickTime time = new TickTime(
+@@ -609,6 +652,8 @@ public final class TickRegionScheduler {
                  );
  
                  this.addTickTime(time);
 +                io.canvasmc.canvas.compat.TickTimes.regionTicked(tickEnd - tickStart); // Compat
++                if (tickCount > 1L) io.canvasmc.canvas.compat.PauseStats.skipped(tickCount - 1L); // Compat
                  tickState.tickEnd(tickEnd); // Canvas - region threading
                  TickRegionScheduler.setTickTask(null);
                  if (this.region != null) {
+diff --git a/io/papermc/paper/threadedregions/TickRegions.java b/io/papermc/paper/threadedregions/TickRegions.java
+index 5d4ea557bd7f68c6996e4fa573ebc7e6d64b378c..6bf2b11cc66f48fab1f9c715ed317f9b5b66328d 100644
+--- a/io/papermc/paper/threadedregions/TickRegions.java
++++ b/io/papermc/paper/threadedregions/TickRegions.java
+@@ -63,12 +63,10 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+     private static int getTickThreads(final GlobalConfiguration.@NonNull ThreadedRegions config) {
+         int tickThreads;
+         if (config.threads <= 0) {
+-            tickThreads = OSNuma.getNativeInstance().getTotalCores() / 2;
+-            if (tickThreads <= 4) {
+-                tickThreads = 1;
+-            } else {
+-                tickThreads =  tickThreads / 4;
+-            }
++            // Compat start - with Folia's default of a quarter, 100 spread out players had 11 ticks per second on 6 cores, and 20 with more threads
++            // two thirds of the real cores, the rest is for chunks, the network and garbage collection
++            tickThreads = Math.max(1, OSNuma.getNativeInstance().getTotalCores() / 2 * 2 / 3);
++            // Compat end
+         } else {
+             tickThreads = config.threads;
+         }
+@@ -692,6 +690,12 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+ 
+         private void checkInitialSchedule() {
+             if (this.getScheduledStart() == TimeUtil.DEADLINE_NOT_SET) {
++                // Compat start
++                if (io.canvasmc.canvas.compat.MainThread.isActive()) {
++                    RegionizedServer.getInstance().compat$scheduleNewRegion(this);
++                    return;
++                }
++                // Compat end
+                 this.updateScheduledStart(System.nanoTime() + TickRegionScheduler.getTimeBetweenTicks()); // Canvas - region threading
+             }
+         }
 diff --git a/io/papermc/paper/threadedregions/scheduler/FoliaRegionScheduler.java b/io/papermc/paper/threadedregions/scheduler/FoliaRegionScheduler.java
 index 37ed8e60511723472fa4152f3e34acee50004592..6be272ceebba6fd930619430990a04c57ed91c5b 100644
 --- a/io/papermc/paper/threadedregions/scheduler/FoliaRegionScheduler.java
@@ -888,7 +1033,7 @@ index bfafbd4e145c4c3e4645ca93a4e19147f4f12448..aca207b3cc4bd24b3fdba5d18f1adb05
          ContextChain<CommandSourceStack> commandChain = finishParsing(command, commandString, sender);
  
 diff --git a/net/minecraft/commands/execution/tasks/ExecuteCommand.java b/net/minecraft/commands/execution/tasks/ExecuteCommand.java
-index 35c52d1a612cd1dfe0c7a46365cf63cd2f8e4c82..bd2a8260a8b00be86795ae22270b664f74c254c6 100644
+index 35c52d1a612cd1dfe0c7a46365cf63cd2f8e4c82..8fae89e65eb02851bf7d6c106cf87d4652fa4eea 100644
 --- a/net/minecraft/commands/execution/tasks/ExecuteCommand.java
 +++ b/net/minecraft/commands/execution/tasks/ExecuteCommand.java
 @@ -25,7 +25,12 @@ public class ExecuteCommand<T extends ExecutionCommandSource<T>> implements Unbo
@@ -897,8 +1042,8 @@ index 35c52d1a612cd1dfe0c7a46365cf63cd2f8e4c82..bd2a8260a8b00be86795ae22270b664f
              context.incrementCost();
 -            int result = ContextChain.runExecutable(this.executionContext, sender, ExecutionCommandSource.resultConsumer(), this.modifiers.isForked());
 +            // Compat start - commands of legacy plugins run on the main thread
-+            int result = io.canvasmc.canvas.compat.LegacyCallbacks.<Integer, CommandSyntaxException>call(
-+                io.canvasmc.canvas.compat.LegacyCallbacks.isLegacyCommand(this.executionContext),
++            int result = io.canvasmc.canvas.compat.LegacyCallbacks.<Integer, CommandSyntaxException>command(
++                this.executionContext,
 +                () -> ContextChain.runExecutable(this.executionContext, sender, ExecutionCommandSource.resultConsumer(), this.modifiers.isForked())
 +            );
 +            // Compat end

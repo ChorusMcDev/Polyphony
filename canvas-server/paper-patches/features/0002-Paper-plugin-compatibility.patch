@@ -8,7 +8,7 @@ Plugins without Folia support run as on Paper: on one main thread that pauses th
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java b/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
-index 741d5a6c5fe0b2b9a917db16b2f642b0aac6dcb5..bf2c44e6a3d633e4715dc6785101eab3607ec6c7 100644
+index 741d5a6c5fe0b2b9a917db16b2f642b0aac6dcb5..c65438b7542a64182cd9584714b7bdb0aff9aebe 100644
 --- a/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
 +++ b/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
 @@ -139,14 +139,18 @@ public class TickThread extends Thread {
@@ -104,10 +104,10 @@ index 741d5a6c5fe0b2b9a917db16b2f642b0aac6dcb5..bf2c44e6a3d633e4715dc6785101eab3
          // Canvas end - optimize thread check
          if (region == null) {
 -            return thread instanceof RegionShutdownThread; // Canvas - optimize thread check
-+            return thread instanceof RegionShutdownThread || io.canvasmc.canvas.compat.MainThread.isCurrent(); // Canvas - optimize thread check // Compat
++            return thread instanceof RegionShutdownThread || io.canvasmc.canvas.compat.MainThread.reach((net.minecraft.server.level.ServerLevel) world, chunkX, chunkZ); // Canvas - optimize thread check // Compat
          }
 -        return ((net.minecraft.server.level.ServerLevel)world).regioniser.getRegionAtUnsynchronised(chunkX, chunkZ) == region;
-+        return ((net.minecraft.server.level.ServerLevel)world).regioniser.getRegionAtUnsynchronised(chunkX, chunkZ) == region || io.canvasmc.canvas.compat.MainThread.isCurrent(); // Compat
++        return ((net.minecraft.server.level.ServerLevel)world).regioniser.getRegionAtUnsynchronised(chunkX, chunkZ) == region || io.canvasmc.canvas.compat.MainThread.reach((net.minecraft.server.level.ServerLevel) world, chunkX, chunkZ); // Compat
      }
  
      public static boolean isTickThreadFor(final Level world, final AABB aabb) {
@@ -116,7 +116,7 @@ index 741d5a6c5fe0b2b9a917db16b2f642b0aac6dcb5..bf2c44e6a3d633e4715dc6785101eab3
          // Canvas end - optimize thread check
          if (region == null) {
 -            return thread instanceof RegionShutdownThread; // Canvas - optimize thread check
-+            return thread instanceof RegionShutdownThread || io.canvasmc.canvas.compat.MainThread.isCurrent(); // Canvas - optimize thread check // Compat
++            return thread instanceof RegionShutdownThread || io.canvasmc.canvas.compat.MainThread.reach((net.minecraft.server.level.ServerLevel) world, fromChunkX, fromChunkZ, toChunkX, toChunkZ); // Canvas - optimize thread check // Compat
          }
  
          final int shift = ((net.minecraft.server.level.ServerLevel)world).regioniser.sectionChunkShift;
@@ -125,7 +125,7 @@ index 741d5a6c5fe0b2b9a917db16b2f642b0aac6dcb5..bf2c44e6a3d633e4715dc6785101eab3
                  final int lowerLeftCZ = secZ << shift;
                  if (((net.minecraft.server.level.ServerLevel)world).regioniser.getRegionAtUnsynchronised(lowerLeftCX, lowerLeftCZ) != region) {
 -                    return false;
-+                    return io.canvasmc.canvas.compat.MainThread.isCurrent(); // Compat
++                    return io.canvasmc.canvas.compat.MainThread.reach((net.minecraft.server.level.ServerLevel) world, fromChunkX, fromChunkZ, toChunkX, toChunkZ); // Compat
                  }
              }
          }
@@ -134,7 +134,7 @@ index 741d5a6c5fe0b2b9a917db16b2f642b0aac6dcb5..bf2c44e6a3d633e4715dc6785101eab3
          // the region shutdown thread bypasses all thread checks,
          // so we can just check this early
 -        if (thread instanceof RegionShutdownThread) {
-+        if (thread instanceof RegionShutdownThread || io.canvasmc.canvas.compat.MainThread.isCurrent()) { // Compat
++        if (thread instanceof RegionShutdownThread || io.canvasmc.canvas.compat.MainThread.reach(entity)) { // Compat
              return true;
          }
          // Canvas end - optimize thread check
@@ -270,7 +270,7 @@ index 78c64992afe5c91059f19b707a11383b35ac6e61..0fbae41888c68b10fa90eef1ee1ea3f3
              });
          }
 diff --git a/src/main/java/io/papermc/paper/command/PaperCommands.java b/src/main/java/io/papermc/paper/command/PaperCommands.java
-index 651f4395cae6920db56ba775324e0b12a8ccbe6a..b006562385c04cfe3943c9c3b8b435f31f4687d2 100644
+index 651f4395cae6920db56ba775324e0b12a8ccbe6a..7780034569628c68ec5cf27107d5f51f95ee9a13 100644
 --- a/src/main/java/io/papermc/paper/command/PaperCommands.java
 +++ b/src/main/java/io/papermc/paper/command/PaperCommands.java
 @@ -23,7 +23,12 @@ public final class PaperCommands {
@@ -278,9 +278,9 @@ index 651f4395cae6920db56ba775324e0b12a8ccbe6a..b006562385c04cfe3943c9c3b8b435f3
      public static void registerCommands(final MinecraftServer server) {
          COMMANDS.put("paper", new PaperCommand("paper"));
 -        COMMANDS.put("tps", new io.papermc.paper.threadedregions.commands.CommandServerHealth()); // Folia - region threading
-+        // Compat start - /tps answers like on Paper, the overview of the regions is /regiontps
++        // Compat start - /tps is the one of Spigot, which plugins may replace like on Paper
 +        final Command health = new io.papermc.paper.threadedregions.commands.CommandServerHealth(); // Folia - region threading
-+        final String healthName = io.canvasmc.canvas.compat.LegacyPlugins.enabled() ? "regiontps" : "tps";
++        final String healthName = "regiontps";
 +        health.setName(healthName);
 +        COMMANDS.put(healthName, health);
 +        // Compat end
@@ -292,78 +292,145 @@ index 651f4395cae6920db56ba775324e0b12a8ccbe6a..b006562385c04cfe3943c9c3b8b435f3
      public static void registerCommands() {
          // Paper commands go here
 -        // registerInternalCommand(PaperMSPTCommand.create(), "paper", PaperMSPTCommand.DESCRIPTION, List.of(), Set.of()); // Folia - region threading
-+        if (io.canvasmc.canvas.compat.LegacyPlugins.enabled()) registerInternalCommand(PaperMSPTCommand.create(), "paper", PaperMSPTCommand.DESCRIPTION, List.of(), Set.of()); // Folia - region threading // Compat - shows the slowest region
++        registerInternalCommand(PaperMSPTCommand.create(), "paper", PaperMSPTCommand.DESCRIPTION, List.of(), Set.of()); // Folia - region threading // Compat - shows the slowest region
          registerInternalCommand(PaperVersionCommand.create(), "bukkit", PaperVersionCommand.DESCRIPTION, List.of("ver", "about"), Set.of());
          registerInternalCommand(PaperPluginsCommand.create(), "bukkit", PaperPluginsCommand.DESCRIPTION, List.of("pl"), Set.of());
      }
 diff --git a/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java b/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
-index 1d2322169a548d823e256db378752e83f4c87039..785e1f48549c42a97d6210e1ba7311ce114b088b 100644
+index 1d2322169a548d823e256db378752e83f4c87039..e92c6f01728f50d5b90a8998c1f4c0312cfd0952 100644
 --- a/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
 +++ b/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
-@@ -13,7 +13,6 @@ import java.util.Arrays;
- import java.util.List;
- import java.util.Locale;
- import net.kyori.adventure.text.Component;
+@@ -1,36 +1,16 @@
+ package io.papermc.paper.command;
+ 
+-import ca.spottedleaf.common.time.TickData;
+ import com.mojang.brigadier.Command;
+ import com.mojang.brigadier.context.CommandContext;
+ import com.mojang.brigadier.tree.LiteralCommandNode;
+ import io.papermc.paper.command.brigadier.CommandSourceStack;
+ import io.papermc.paper.command.brigadier.Commands;
+-import java.text.DecimalFormat;
+-import java.text.DecimalFormatSymbols;
+-import java.util.ArrayList;
+-import java.util.Arrays;
+-import java.util.List;
+-import java.util.Locale;
+-import net.kyori.adventure.text.Component;
 -import net.minecraft.server.MinecraftServer;
- import org.bukkit.command.CommandSender;
+-import org.bukkit.command.CommandSender;
  import org.jspecify.annotations.NullMarked;
  
-@@ -42,14 +41,16 @@ public class PaperMSPTCommand {
+-import static net.kyori.adventure.text.Component.text;
+-import static net.kyori.adventure.text.format.NamedTextColor.GOLD;
+-import static net.kyori.adventure.text.format.NamedTextColor.GRAY;
+-import static net.kyori.adventure.text.format.NamedTextColor.GREEN;
+-import static net.kyori.adventure.text.format.NamedTextColor.RED;
+-import static net.kyori.adventure.text.format.NamedTextColor.YELLOW;
+-
+ @NullMarked
+ public class PaperMSPTCommand {
+     public static final String DESCRIPTION = "View server tick times";
+ 
+-    private static final DecimalFormat DF = new DecimalFormat("########0.0", DecimalFormatSymbols.getInstance(Locale.ROOT));
+-    private static final Component SLASH = text("/");
+-
+     public static LiteralCommandNode<CommandSourceStack> create() {
+         final PaperMSPTCommand command = new PaperMSPTCommand();
+ 
+@@ -41,55 +21,7 @@ public class PaperMSPTCommand {
+     }
  
      private int execute(CommandContext<CommandSourceStack> context) {
-         CommandSender sender = context.getSource().getSender();
+-        CommandSender sender = context.getSource().getSender();
 -        MinecraftServer server = MinecraftServer.getServer();
- 
-         List<Component> times = new ArrayList<>();
+-
+-        List<Component> times = new ArrayList<>();
 -        times.addAll(eval(server.tickTimes5s));
 -        times.addAll(eval(server.tickTimes10s));
 -        times.addAll(eval(server.tickTimes1m));
-+        // Compat start - there is no single tick loop, so show the region with the highest average
-+        final long now = System.nanoTime();
-+        times.addAll(slowest(handle -> handle.getTickReport5s(now)));
-+        times.addAll(slowest(handle -> handle.getTickReport15s(now)));
-+        times.addAll(slowest(handle -> handle.getTickReport1m(now)));
-+        // Compat end
- 
+-
 -        sender.sendMessage(text().content("Server tick times ").color(GOLD)
-+        sender.sendMessage(text().content("Server tick times of the slowest region ").color(GOLD)
-             .append(text().color(YELLOW)
-                 .append(
-                     text("("),
-@@ -63,7 +64,7 @@ public class PaperMSPTCommand {
-             ).append(
-                 text(" from last 5s"),
-                 text(",", GRAY),
+-            .append(text().color(YELLOW)
+-                .append(
+-                    text("("),
+-                    text("avg", GRAY),
+-                    text("/"),
+-                    text("min", GRAY),
+-                    text("/"),
+-                    text("max", GRAY),
+-                    text(")")
+-                )
+-            ).append(
+-                text(" from last 5s"),
+-                text(",", GRAY),
 -                text(" 10s"),
-+                text(" 15s"),
-                 text(",", GRAY),
-                 text(" 1m"),
-                 text(":", YELLOW)
-@@ -81,13 +82,18 @@ public class PaperMSPTCommand {
+-                text(",", GRAY),
+-                text(" 1m"),
+-                text(":", YELLOW)
+-            )
+-        );
+-        sender.sendMessage(text().content("◴ ").color(GOLD)
+-            .append(text().color(GRAY)
+-                .append(
+-                    times.get(0), SLASH, times.get(1), SLASH, times.get(2), text(", ", YELLOW),
+-                    times.get(3), SLASH, times.get(4), SLASH, times.get(5), text(", ", YELLOW),
+-                    times.get(6), SLASH, times.get(7), SLASH, times.get(8)
+-                )
+-            )
+-        );
++        io.canvasmc.canvas.status.StatusView.mspt(context.getSource().getSender()); // Compat - there is no single tick loop
          return Command.SINGLE_SUCCESS;
      }
- 
+-
 -    private static List<Component> eval(TickData tickData) {
 -        TickData.TickReportData reportData = tickData.generateTickReport(null, System.nanoTime(), MinecraftServer.getServer().tickRateManager().nanosecondsPerTick());
 -        double avgD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().average() * 1.0E-6D;
 -        double minD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().least() * 1.0E-6D;
 -        double maxD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().greatest() * 1.0E-6D;
 -        return Arrays.asList(getColor(avgD), getColor(minD), getColor(maxD));
-+    // Compat start
-+    private static List<Component> slowest(final java.util.function.Function<io.papermc.paper.threadedregions.TickRegionScheduler.RegionScheduleHandle, TickData.TickReportData> report) {
-+        final TickData.TickReportData slowest = ((org.bukkit.craftbukkit.CraftServer) org.bukkit.Bukkit.getServer()).compat$tickHandles().stream()
-+            .map(report).filter(java.util.Objects::nonNull) // null before the first tick
-+            .max(java.util.Comparator.comparingDouble(data -> data.timePerTickData().segmentAll().average())).orElse(null);
-+        if (slowest == null) {
-+            return Arrays.asList(getColor(0.0), getColor(0.0), getColor(0.0));
-+        }
-+        final var all = slowest.timePerTickData().segmentAll();
-+        return Arrays.asList(getColor(all.average() * 1.0E-6D), getColor(all.least() * 1.0E-6D), getColor(all.greatest() * 1.0E-6D));
-     }
-+    // Compat end
+-    }
+-
+-    private static Component getColor(double avg) {
+-        return text(DF.format(avg), avg >= 50 ? RED : avg >= 40 ? YELLOW : GREEN);
+-    }
+ }
+diff --git a/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java b/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java
+index 9c49bb7fb8c3ca4b62e73dcfca2669971defb181..dcc872a84cc8cc3a7e79d80a92e9efe50751d3e0 100644
+--- a/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java
++++ b/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java
+@@ -58,6 +58,11 @@ public class PaperPluginsCommand {
+                                       """));
  
-     private static Component getColor(double avg) {
-         return text(DF.format(avg), avg >= 50 ? RED : avg >= 40 ? YELLOW : GREEN);
+     private static final Component LEGACY_PLUGIN_STAR = Component.text('*', TextColor.color(255, 212, 42)).hoverEvent(LEGACY_PLUGIN_INFO);
++    // Compat start - plugins that were not made for regions
++    private static final Component COMPAT_INFO = Component.text("Runs through Polyphony's compatibility layer", io.canvasmc.canvas.status.Theme.TITLE)
++        .append(Component.text("\nIt was not made for a server with regions, so it runs like on Paper\nand regions may wait for it. See /polyphony pauses.", io.canvasmc.canvas.status.Theme.TEXT));
++    private static final Component COMPAT_MARK = Component.text("~", io.canvasmc.canvas.status.Theme.LABEL).hoverEvent(COMPAT_INFO);
++    // Compat end
+     private static final Component INFO_ICON_START = Component.text("ℹ ", INFO_COLOR);
+     private static final Component PLUGIN_TICK = Component.text("- ", NamedTextColor.DARK_GRAY);
+     private static final Component PLUGIN_TICK_EMPTY = Component.text(" ");
+@@ -110,6 +115,8 @@ public class PaperPluginsCommand {
+             builder.append(LEGACY_PLUGIN_STAR);
+         }
+ 
++        if (io.canvasmc.canvas.compat.LegacyPlugins.isLegacy(provider.getMeta())) builder.append(COMPAT_MARK); // Compat
++
+         final String name = provider.getMeta().getName();
+         final Component pluginName = Component.text(name, fromStatus(provider))
+             .clickEvent(ClickEvent.runCommand("/version " + name));
+@@ -209,6 +216,11 @@ public class PaperPluginsCommand {
+         for (final Component component : formatProviders(spigotPlugins)) {
+             sender.sendMessage(component);
+         }
++        // Compat start
++        if (java.util.stream.Stream.concat(paperPlugins.values().stream(), spigotPlugins.values().stream()).anyMatch(provider -> io.canvasmc.canvas.compat.LegacyPlugins.isLegacy(provider.getMeta()))) {
++            sender.sendMessage(COMPAT_MARK.append(Component.text(" runs through the compatibility layer", io.canvasmc.canvas.status.Theme.TEXT)));
++        }
++        // Compat end
+ 
+         return Command.SINGLE_SUCCESS;
+     }
 diff --git a/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java b/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java
 index 3ab8dbf2768a4ef8fb53af6f5431f7f6afe6d168..458c49ac9a2ca9aa589d0bbf9438d39d4965af7e 100644
 --- a/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java
@@ -615,7 +682,7 @@ index 9146f18a6a8ecfb3a3580f15df6d917deec8a903..b4805446e6bb286b1b620bcc14fbdec0
                  throw new RuntimeException("Could not run '%s' lifecycle event handler from %s".formatted(lifecycleEventType.name(), registeredHandler.owner().getPluginMeta().getDisplayName()), ex);
              } finally {
 diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
-index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..3dcd6b47aa751efbce86b538a17094fc796ba657 100644
+index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..695200710118c067ccbc1ac1ccb522f99208070b 100644
 --- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 +++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 @@ -2,7 +2,9 @@ package io.papermc.paper.plugin.manager;
@@ -645,7 +712,7 @@ index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..3dcd6b47aa751efbce86b538a17094fc
          // Canvas end - skip event if no listeners
          if (event.isAsynchronous() && this.server.isPrimaryThread()) {
              throw new IllegalStateException(event.getEventName() + " may only be triggered asynchronously.");
-@@ -46,35 +49,93 @@ class PaperEventManager {
+@@ -46,35 +49,95 @@ class PaperEventManager {
          }
          // Canvas - skip event if no listeners
  
@@ -690,7 +757,9 @@ index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..3dcd6b47aa751efbce86b538a17094fc
 -                        ex.getMessage()
 -                    ));
 +                for (int i = from; i < to; i++) {
-+                    this.passEvent(event, listeners[i]);
++                    final String before = io.canvasmc.canvas.compat.PauseStats.begin(listeners[i].getPlugin().getName());
++                    this.passEvent(event, listeners[i]); // never throws
++                    io.canvasmc.canvas.compat.PauseStats.end(before);
                  }
 -            } catch (Throwable ex) {
 -                String msg = "Could not pass event " + event.getEventName() + " to " + registration.getPlugin().getPluginMeta().getDisplayName();
@@ -706,7 +775,7 @@ index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..3dcd6b47aa751efbce86b538a17094fc
 +        if (target == null) {
 +            MainThread.runInOwnRegion(event.getEventName(), pass);
 +        } else {
-+            MainThread.run(event.getEventName(), pass);
++            MainThread.runSharing(event.getEventName(), pass);
 +        }
 +    }
 +
@@ -1066,7 +1135,7 @@ index ecded94d13f50b61d93adda9c2bc8997fd92abf3..3b1c0b3811fb5da2fc3285f174d609b3
              if (reason != null) {
                  MinecraftServer.LOGGER.warn("Asynchronous " + reason + "! Blocking thread until it returns ", new IllegalStateException());
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..b67e91bb4db037563dd88bd0490626e367b9662c 100644
+index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ece97dc251 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -912,6 +912,18 @@ public final class CraftServer implements Server {
@@ -1229,7 +1298,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..b67e91bb4db037563dd88bd0490626e3
      @Override
      public double getAverageTickTime() {
 +        // Compat start - Paper has one tick loop, so report the slowest region
-+        if (io.canvasmc.canvas.compat.MainThread.isCurrent() || io.canvasmc.canvas.compat.MainThread.isBackground()) {
++        if (io.canvasmc.canvas.compat.MainThread.isOwner() || io.canvasmc.canvas.compat.MainThread.isBackground()) { // only reads, nothing has to stand still
 +            final long now = System.nanoTime();
 +            return this.compat$tickHandles().stream()
 +                .map(handle -> handle.getTickReport5s(now)).filter(java.util.Objects::nonNull) // null before the first tick
@@ -1272,7 +1341,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..b67e91bb4db037563dd88bd0490626e3
      @Override
      public double[] getTPS() {
 +        // Compat start
-+        if (io.canvasmc.canvas.compat.MainThread.isCurrent() || io.canvasmc.canvas.compat.MainThread.isBackground()) {
++        if (io.canvasmc.canvas.compat.MainThread.isOwner() || io.canvasmc.canvas.compat.MainThread.isBackground()) { // only reads, nothing has to stand still
 +            return this.compat$slowestTps();
 +        }
 +        // Compat end
@@ -1750,15 +1819,16 @@ index 95ad79aadf965320d9d99b25f7baf4b52627ad1e..7f39876ac52241706ca8527e2bc3adb6
          boolean context = this.isContextual();
          RenderData render = this.renderCache.get(context ? player : null);
 diff --git a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
-index 8c6892ec60c1841cae45889da764cdd7d314d1f9..4b0281e9010d93ac79766bd6dc7da8ff99e2d404 100644
+index 8c6892ec60c1841cae45889da764cdd7d314d1f9..0ed5c77c18163dd8b752f053563b3f456aeb07e4 100644
 --- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
 +++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
-@@ -457,8 +457,27 @@ public class CraftScheduler implements BukkitScheduler {
+@@ -457,9 +457,48 @@ public class CraftScheduler implements BukkitScheduler {
              this.asyncScheduler.mainThreadHeartbeat();
          }
          // Paper end
 -        final List<CraftTask> temp = this.temp;
          this.parsePending();
+-        while (this.isReady(this.currentTick)) {
 +        // Compat start - pausing the regions is expensive, only do it when a task will really run
 +        while (this.isReady(this.currentTick) && this.pending.peek().getPeriod() < CraftTask.NO_REPEATING) {
 +            final CraftTask cancelled = this.pending.remove();
@@ -1767,7 +1837,17 @@ index 8c6892ec60c1841cae45889da764cdd7d314d1f9..4b0281e9010d93ac79766bd6dc7da8ff
 +            }
 +        }
 +        if (this.isReady(this.currentTick)) {
-+            io.canvasmc.canvas.compat.MainThread.run(this::runDueTasks);
++            // tasks that did not need it last time run without a pause, up to the next one that did
++            do {
++                final boolean all = needsAll(this.pending.peek());
++                if (all) {
++                    io.canvasmc.canvas.compat.MainThread.run("plugin tasks", () -> this.runDueTasks(true));
++                } else {
++                    io.canvasmc.canvas.compat.MainThread.runTasks("plugin tasks", io.canvasmc.canvas.compat.MainThread.expectedRegions(this.pending.peek().getTaskClass()), () -> this.runDueTasks(false));
++                }
++            } while (this.isReady(this.currentTick));
++            this.pending.addAll(this.temp);
++            this.temp.clear();
 +        }
 +    }
 +
@@ -1775,14 +1855,58 @@ index 8c6892ec60c1841cae45889da764cdd7d314d1f9..4b0281e9010d93ac79766bd6dc7da8ff
 +        return this.currentTick;
 +    }
 +
-+    private void runDueTasks() {
++    /** Classes of plugin tasks that needed all regions to stand still when they last ran. */
++    private static final java.util.Map<Class<?>, Boolean> NEED_ALL = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
++
++    private static boolean needsAll(final CraftTask task) {
++        return task.getTaskClass() != null && NEED_ALL.get(task.getTaskClass()) != null;
++    }
++
++    private void runDueTasks(final boolean all) {
 +        final List<CraftTask> temp = this.temp;
 +        this.parsePending(); // tasks may have been cancelled while we waited for the pause
 +        // Compat end
-         while (this.isReady(this.currentTick)) {
++        boolean first = true;
++        while (this.isReady(this.currentTick) && needsAll(this.pending.peek()) == all // Compat
++            && (first || all || io.canvasmc.canvas.compat.MainThread.hasExpectedRegions(this.pending.peek().getTaskClass()))) { // Compat - else in a new turn
++            first = false; // Compat
              final CraftTask task = this.pending.remove();
              if (task.getPeriod() < CraftTask.NO_REPEATING) {
-@@ -514,7 +533,11 @@ public class CraftScheduler implements BukkitScheduler {
+                 if (task.isSync()) {
+@@ -470,6 +509,8 @@ public class CraftScheduler implements BukkitScheduler {
+             }
+             if (task.isSync()) {
+                 this.currentTask = task;
++                io.canvasmc.canvas.compat.MainThread.beginTask(); // Compat
++                final String before = io.canvasmc.canvas.compat.PauseStats.begin(task.getOwner().getName()); // Compat
+                 try {
+                     task.run();
+                 } catch (final Throwable throwable) {
+@@ -486,6 +527,13 @@ public class CraftScheduler implements BukkitScheduler {
+                         new com.destroystokyo.paper.event.server.ServerExceptionEvent(new com.destroystokyo.paper.exception.ServerSchedulerException(logMessage, throwable, task)));
+                     // Paper end
+                 } finally {
++                    // Compat start - remember it for the next time
++                    io.canvasmc.canvas.compat.MainThread.endTask(task.getTaskClass());
++                    if (task.getTaskClass() != null && io.canvasmc.canvas.compat.MainThread.neededAll() != needsAll(task)) {
++                        if (needsAll(task)) NEED_ALL.remove(task.getTaskClass()); else NEED_ALL.put(task.getTaskClass(), Boolean.TRUE);
++                    }
++                    io.canvasmc.canvas.compat.PauseStats.end(before);
++                    // Compat end
+                     this.currentTask = null;
+                 }
+                 this.parsePending();
+@@ -503,8 +551,7 @@ public class CraftScheduler implements BukkitScheduler {
+                 this.runners.remove(task.getTaskId());
+             }
+         }
+-        this.pending.addAll(temp);
+-        temp.clear();
++        // Compat - what is in temp goes back to pending when all are done
+         //this.debugHead = this.debugHead.getNextHead(this.currentTick); // Paper
+     }
+ 
+@@ -514,7 +561,11 @@ public class CraftScheduler implements BukkitScheduler {
      }
  
      protected CraftTask handle(final CraftTask task, final long delay) { // Paper
@@ -1883,7 +2007,7 @@ index 44e546dae8644ef4fade3cd262af93a3438b8bc9..e67b3cfa80e4fa45f92bb71b9a1f9d88
          org.spigotmc.SpigotConfig.init((File) console.options.valueOf("spigot-settings"));
          for (ServerLevel world : console.getAllLevels()) {
 diff --git a/src/main/java/org/spigotmc/SpigotConfig.java b/src/main/java/org/spigotmc/SpigotConfig.java
-index 1b4b8b7a14fc8eec5768e720e481b6855e844304..4e8c18944bc055550da4320ab87d4296c7c189b1 100644
+index 1b4b8b7a14fc8eec5768e720e481b6855e844304..2a6d2b72d5e00edc7e077e60e495dd7e19cdb120 100644
 --- a/src/main/java/org/spigotmc/SpigotConfig.java
 +++ b/src/main/java/org/spigotmc/SpigotConfig.java
 @@ -183,7 +183,7 @@ public class SpigotConfig {
@@ -1900,23 +2024,94 @@ index 1b4b8b7a14fc8eec5768e720e481b6855e844304..4e8c18944bc055550da4320ab87d4296
  
      private static void tpsCommand() {
 -        // SpigotConfig.commands.put("tps", new TicksPerSecondCommand("tps")); // Folia - region threading
-+        if (io.canvasmc.canvas.compat.LegacyPlugins.enabled()) SpigotConfig.commands.put("tps", new TicksPerSecondCommand("tps")); // Folia - region threading // Compat - same text as Paper, for the slowest region
++        SpigotConfig.commands.put("tps", new TicksPerSecondCommand("tps")); // Compat - knows about regions
      }
  
      public static int playerSample;
 diff --git a/src/main/java/org/spigotmc/TicksPerSecondCommand.java b/src/main/java/org/spigotmc/TicksPerSecondCommand.java
-index 45008a9ed8d128232a832c0568f9685f9ff7b334..a92a1920c84452c186c0ea2d6e81f7a9ca6bb136 100644
+index 45008a9ed8d128232a832c0568f9685f9ff7b334..b2345d1d77b371b495dc630ba950b0575cf0ebc2 100644
 --- a/src/main/java/org/spigotmc/TicksPerSecondCommand.java
 +++ b/src/main/java/org/spigotmc/TicksPerSecondCommand.java
-@@ -38,7 +38,7 @@ public class TicksPerSecondCommand extends Command {
+@@ -1,15 +1,12 @@
+ package org.spigotmc;
+ 
+ import net.kyori.adventure.text.Component;
+-import net.kyori.adventure.text.JoinConfiguration;
+-import net.kyori.adventure.text.TextComponent;
+ import net.kyori.adventure.text.format.NamedTextColor;
+-import net.kyori.adventure.text.format.TextColor;
+ import org.bukkit.command.Command;
+ import org.bukkit.command.CommandSender;
+-import java.text.DecimalFormat;
+-import java.text.DecimalFormatSymbols;
++import java.util.List;
+ import java.util.Locale;
++import java.util.stream.Stream;
+ import org.jspecify.annotations.NullMarked;
+ 
+ import static net.kyori.adventure.text.Component.text;
+@@ -17,7 +14,6 @@ import static net.kyori.adventure.text.Component.text;
+ @NullMarked
+ public class TicksPerSecondCommand extends Command {
+ 
+-    private static final ThreadLocal<DecimalFormat> ONE_DECIMAL_PLACES = ThreadLocal.withInitial(() -> new DecimalFormat("########0.0", DecimalFormatSymbols.getInstance(Locale.ROOT)));
+     private static final Component WARN_MSG = text()
+         .append(text("Warning: ", NamedTextColor.RED))
+         .append(text("Memory usage on modern garbage collectors is not a stable value and it is perfectly normal to see it reach max. Please do not pay it much attention.", NamedTextColor.GOLD))
+@@ -28,7 +24,7 @@ public class TicksPerSecondCommand extends Command {
+     public TicksPerSecondCommand(final String name) {
+         super(name);
+         this.description = "Gets the current ticks per second for the server";
+-        this.usageMessage = "/tps [mem]";
++        this.usageMessage = "/tps [all|region|pauses|mem]";
+         this.setPermission("bukkit.command.tps");
+     }
+ 
+@@ -38,17 +34,14 @@ public class TicksPerSecondCommand extends Command {
              return true;
          }
  
 -        final double[] tps = org.bukkit.Bukkit.getTPS();
-+        final double[] tps = ((org.bukkit.craftbukkit.CraftServer) org.bukkit.Bukkit.getServer()).compat$slowestTps(); // Compat - the slowest region, also when no region runs this
-         final Component[] tpsAvg = new Component[tps.length];
+-        final Component[] tpsAvg = new Component[tps.length];
+-
+-        for (int i = 0; i < tps.length; i++) {
+-            tpsAvg[i] = TicksPerSecondCommand.format(tps[i]);
++        // Compat start - every region has its own TPS
++        switch (args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT)) {
++            case "all" -> io.canvasmc.canvas.status.StatusView.tpsAll(sender);
++            case "region" -> io.canvasmc.canvas.status.StatusView.tpsRegion(sender);
++            case "pauses" -> io.canvasmc.canvas.status.StatusView.pauses(sender);
++            default -> io.canvasmc.canvas.status.StatusView.tps(sender);
+         }
+-
+-        final TextComponent.Builder builder = text();
+-        builder.append(text("TPS from last 1m, 5m, 15m: ", NamedTextColor.GOLD));
+-        builder.append(Component.join(JoinConfiguration.commas(true), tpsAvg));
+-        sender.sendMessage(builder.asComponent());
++        // Compat end
+         if (args.length > 0 && args[0].equals("mem") && sender.hasPermission("bukkit.command.tpsmemory")) {
+             sender.sendMessage(text()
+                 .append(text("Current Memory Usage: ", NamedTextColor.GOLD))
+@@ -63,9 +56,15 @@ public class TicksPerSecondCommand extends Command {
+         return true;
+     }
  
-         for (int i = 0; i < tps.length; i++) {
+-    private static Component format(double tps) {
+-        final TextColor color = ((tps > 18.0) ? NamedTextColor.GREEN : (tps > 16.0) ? NamedTextColor.YELLOW : NamedTextColor.RED);
+-        final String amount = ONE_DECIMAL_PLACES.get().format(tps); // only print * at 21, we commonly peak to 20.02 as the tick sleep is not accurate enough, stop the noise
+-        return text(amount, color);
++    // Compat start
++    @Override
++    public List<String> tabComplete(final CommandSender sender, final String alias, final String[] args) {
++        if (args.length != 1 || !this.testPermissionSilent(sender)) {
++            return List.of();
++        }
++        final String typed = args[0].toLowerCase(Locale.ROOT);
++        return Stream.of("all", "region", "pauses", "mem")
++            .filter(name -> name.startsWith(typed) && (!name.equals("mem") || sender.hasPermission("bukkit.command.tpsmemory"))).toList();
+     }
++    // Compat end
+ }
 diff --git a/src/main/resources/META-INF/services/io.papermc.paper.plugin.provider.classloader.PluginCallRewriter b/src/main/resources/META-INF/services/io.papermc.paper.plugin.provider.classloader.PluginCallRewriter
 new file mode 100644
 index 0000000000000000000000000000000000000000..3f66c744b9ee69430ea43cdcb0434e9c19730495

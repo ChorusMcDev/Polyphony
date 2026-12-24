@@ -59,7 +59,7 @@ As of December 24, 2026. The columns for the other projects come from their own 
 | | Paper | Folia | Canvas | ShreddedPaper | **Polyphony** |
 |---|---|---|---|---|---|
 | Plugins without `folia-supported: true` | ✅ Normal | ❌ Not loaded | ❌ Not loaded | ⚠️ Run, "not guaranteed" to work | ✅ Run in compatibility mode |
-| How they are kept safe | One thread | – | – | A lock per plugin and its dependencies | All regions pause when needed. Events inside one region do not pause the others |
+| How they are kept safe | One thread | – | – | A lock per plugin and its dependencies | Only the regions a plugin touches pause. Calls about the whole world pause all of them |
 | Plugins with Folia support | ✅ | ✅ | ✅ | ✅ Most. Folia checks by class name fail | ✅ Parallel, without compatibility mode |
 | `BukkitScheduler` | ✅ | ❌ | ❌ | ✅ With its plugin locks | ✅ |
 | `Entity#teleport` | ✅ | ❌ `teleportAsync` only | ❌ `teleportAsync` only | ✅ Paper's | ✅ |
@@ -87,10 +87,10 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 
 | Paper's public API methods (13,451, all tested) that behave the same | Main thread | Background threads |
 |---|---:|---:|
-| Everything counted | 99.58% | 98.65% |
-| Without expected differences, such as the server's name or random results | 99.78% | 99.37% |
+| Everything counted | 99.42% and 99.60% | 98.91% and 98.99% |
+| Without expected differences, such as the server's name or random results | 99.61% and 99.79% | 99.46% and 99.50% |
 
-- The second row also leaves out calls from background threads that work here but not on Paper, and values that differ only because a tick passed during the call.
+- Two numbers are two runs. The second row also leaves out calls from background threads that work here but not on Paper, and values that differ only because a tick passed during the call.
 - We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. In the first full run, 160 of 9,295 test steps gave a different result. We went through them, fixed the real bugs and ran most of the affected groups again. What we saw there afterwards was random values, their order or timing, and one differently worded Java error.
 - The speed was measured on builds shortly before the current one, the API methods on the current one.
 - Plugins that reach deep into server internals or load code in unusual ways can still fail.

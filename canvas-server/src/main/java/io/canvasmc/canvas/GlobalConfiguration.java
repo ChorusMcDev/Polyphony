@@ -224,6 +224,9 @@ public class GlobalConfiguration extends Part {
                 WorldDistanceSubCommand.class,
                 ReloadSubCommand.class,
                 MobCapsSubCommand.class,
+                io.canvasmc.canvas.subcommands.StatusSubCommand.class,
+                io.canvasmc.canvas.subcommands.PausesSubCommand.class,
+                io.canvasmc.canvas.subcommands.PluginSubCommand.class,
                 RegionTickSubCommand.class // TODO - merge this into regiondata command
                 // RegionDataCommand.class // TODO - regiondata command
             );

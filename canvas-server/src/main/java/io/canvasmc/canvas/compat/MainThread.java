@@ -62,18 +62,30 @@ public final class MainThread {
     /** Whether the other regions still tick, because the owner has not left its own region yet. Only the owner changes it. */
     private static volatile boolean shared;
     /** With 100 spread out players this takes the ticks per second from 11 to 18. {@code false} is for finding out whether a problem comes from it. */
-    private static final boolean OWN_REGION_EVENTS = !"false".equals(System.getProperty("polyphony.ownRegionEvents"));
+    static final boolean OWN_REGION_EVENTS = !"false".equals(System.getProperty("polyphony.ownRegionEvents"));
+    /** Whether plugin tasks start without stopping anything. {@code false} is for finding out whether a problem comes from it. */
+    static final boolean SINGLE_REGIONS = !"false".equals(System.getProperty("polyphony.singleRegionPauses"));
+    /** Reaching over more sections than this stops all regions instead. */
+    private static final int MAX_SECTIONS = 64;
     /** Whether the owner is a background thread. */
     private static volatile boolean background;
 
     // Everything below belongs to the owner.
     private static int depth;
+    /** Whether the owner did something since {@link #beginTask} that all regions have to stand still for. */
+    private static boolean neededAll;
+    /** Regions the owner was in or asked for since {@link #beginTask}. */
+    private static java.util.Set<ThreadedRegion<TickRegionData, TickRegionSectionData>> touched = newRegionSet();
+    /** Regions the owner stopped one by one while the others go on. */
+    private static final java.util.Set<Object> OWNED = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private static long ticketIds;
     /** Regions taken out of scheduling until the outermost run ends. A region that is held cannot be merged away or split under us. */
     private static final List<ThreadedRegion<TickRegionData, TickRegionSectionData>> HELD = new ArrayList<>();
     private static final List<Ticket> TICKETS = new ArrayList<>();
     /** The current region of an owner that has no field for it: the startup thread. */
     private static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> otherThreadRegion;
+    /** The region whose tick the owner was in when it became the main thread. */
+    private static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> ownRegion;
 
     private MainThread() {}
 
@@ -95,6 +107,7 @@ public final class MainThread {
         if (!isOwner()) {
             return false;
         }
+        neededAll = true;
         if (shared) {
             makeAlone();
         }
@@ -102,16 +115,117 @@ public final class MainThread {
     }
 
     private static void makeAlone() {
-        final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
+        neededAll = true;
+        final long asked = System.nanoTime();
         TickGate.makeAlone();
         shared = false;
-        if (PauseStats.ENABLED) {
-            PauseStats.add("left its own region", asked, System.nanoTime(), System.nanoTime());
+        PauseStats.stoppedAll(asked);
+    }
+
+    /**
+     * Whether the current thread is the main thread and may touch this region of a world. Stops only that region if the others still tick.
+     */
+    public static boolean reach(final ServerLevel level, final int chunkX, final int chunkZ) {
+        if (!isOwner()) {
+            return false;
         }
+        if (shared && !isInOwnRegion(level, chunkX, chunkZ) && own(level, chunkX, chunkZ) == null) {
+            makeAlone();
+        }
+        return true;
+    }
+
+    /** {@link #reach} for all chunks from one corner to the other. */
+    public static boolean reach(final ServerLevel level, final int fromChunkX, final int fromChunkZ, final int toChunkX, final int toChunkZ) {
+        if (!isOwner()) {
+            return false;
+        }
+        if (!shared) {
+            return true;
+        }
+        final int shift = level.regioniser.sectionChunkShift;
+        final int fromX = fromChunkX >> shift, fromZ = fromChunkZ >> shift, toX = toChunkX >> shift, toZ = toChunkZ >> shift;
+        if ((toX - fromX + 1L) * (toZ - fromZ + 1L) > MAX_SECTIONS) {
+            makeAlone();
+            return true;
+        }
+        for (int z = fromZ; z <= toZ; z++) {
+            for (int x = fromX; x <= toX; x++) {
+                reach(level, x << shift, z << shift);
+            }
+        }
+        return true;
+    }
+
+    /** {@link #reach} for the region an entity is in. */
+    public static boolean reach(final net.minecraft.world.entity.Entity entity) {
+        if (!isOwner()) {
+            return false;
+        }
+        if (shared && !isInOwnRegion(entity) && own(entity) == null) {
+            makeAlone();
+        }
+        return true;
+    }
+
+    /** Stops the region at this chunk, or returns null if there is none or it cannot be had alone. */
+    private static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> own(final ServerLevel level, final int chunkX, final int chunkZ) {
+        for (int tries = 0; tries < 8; tries++) {
+            // the others may merge and split meanwhile, only a region that stands still stays what it is
+            final ThreadedRegion<TickRegionData, TickRegionSectionData> region = level.regioniser.getRegionAtSynchronised(chunkX, chunkZ);
+            if (region == null) {
+                return null;
+            }
+            touched.add(region);
+            if (isOwned(region)) {
+                return region;
+            }
+            final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
+            if (!TickGate.hold(region)) {
+                if (!region.tryMarkTicking(() -> false)) {
+                    if (region.isDead()) {
+                        continue;
+                    }
+                    return null; // waits to be merged into another one
+                }
+                HELD.add(region);
+            }
+            OWNED.add(region);
+            if (PauseStats.ENABLED) {
+                PauseStats.Totals.add("one more region", asked, System.nanoTime(), System.nanoTime());
+            }
+            if (level.regioniser.getRegionAtSynchronised(chunkX, chunkZ) == region) {
+                return region;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> own(final net.minecraft.world.entity.Entity entity) {
+        for (int tries = 0; tries < 8; tries++) {
+            if (!(entity.level() instanceof ServerLevel level)) {
+                return null;
+            }
+            final int chunkX = entity.chunkPosition().x();
+            final int chunkZ = entity.chunkPosition().z();
+            final ThreadedRegion<TickRegionData, TickRegionSectionData> region = own(level, chunkX, chunkZ);
+            if (region == null) {
+                return null;
+            }
+            // it may have moved on before its region stood still
+            if (entity.level() == level && entity.chunkPosition().x() == chunkX && entity.chunkPosition().z() == chunkZ) {
+                return region;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isOwned(final ThreadedRegion<TickRegionData, TickRegionSectionData> region) {
+        return OWNED.contains(region) || region == ownRegion;
     }
 
     /** {@link #isCurrent} for code that does not touch anything outside of the current region. */
-    static boolean isOwner() {
+    public static boolean isOwner() {
         final Thread thread = Thread.currentThread();
         // the last check is for a role that came back between the first two
         return owner == thread || lender == thread && awaitReturn(thread) || owner == thread;
@@ -133,20 +247,21 @@ public final class MainThread {
 
     // ---- region ticks
 
-    public static void beginTick() {
-        TickGate.beginTick();
+    /** @param region what is about to tick, null for the global region */
+    public static void beginTick(final @Nullable TickRegionData region) {
+        TickGate.beginTick(region == null ? null : region.region);
         ((TickThreadRunner) Thread.currentThread()).compatInTick = true;
     }
 
-    public static void endTick() {
+    public static void endTick(final @Nullable TickRegionData region) {
         ((TickThreadRunner) Thread.currentThread()).compatInTick = false;
-        TickGate.endTick();
+        TickGate.endTick(region == null ? null : region.region);
     }
 
     /** Called by region ticks between two entities or block entities, so legacy code does not wait for a whole tick. */
     public static void safePoint() {
-        if (!isCurrent()) {
-            TickGate.safePoint();
+        if (!isOwner()) {
+            TickGate.safePoint(TickRegionScheduler.getCurrentRegion());
         }
     }
 
@@ -157,7 +272,6 @@ public final class MainThread {
         run(task, task);
     }
 
-    /** @param source what the pause is for, a name or an object of the class that asks for it. Only used by {@link PauseStats}. */
     /** {@link #run} for something that takes a lock which plugin code may hold too. A background thread also has to become the main thread first. */
     public static void runLocked(final Object source, final Runnable task) {
         if (!isActive() || isOwner()) {
@@ -172,6 +286,7 @@ public final class MainThread {
         }
     }
 
+    /** @param source what the pause is for, a name or an object of the class that asks for it. Only used by {@link PauseStats}. */
     public static void run(final Object source, final Runnable task) {
         call(source, () -> {
             task.run();
@@ -186,23 +301,138 @@ public final class MainThread {
     /** {@link #run} for a listener in the middle of a region tick, about something in that region. The other regions go on if possible. */
     public static void runInOwnRegion(final Object source, final Runnable task) {
         if (!OWN_REGION_EVENTS || isOwner() || !TickGate.isInRegionTick()) {
+            runOutside(source, task);
+            return;
+        }
+        final long asked = System.nanoTime();
+        TickGate.enterShared();
+        PauseStats.entered(PauseStats.OWN_REGION, source, asked);
+        shared = true;
+        own(() -> {
+            task.run();
+            return null;
+        }, true);
+    }
+
+    /**
+     * {@link #run} for plugin tasks between the steps of the global tick. All regions go on, and only those that the tasks touch stop.
+     */
+    public static void runTasks(final Object source, final Runnable task) {
+        runTasks(source, List.of(), task);
+    }
+
+    private static java.util.Set<ThreadedRegion<TickRegionData, TickRegionSectionData>> newRegionSet() {
+        return java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    }
+
+    /** The regions that a plugin task touched last time, by class or name. It will most likely touch them again. */
+    private static final java.util.Map<Object, java.util.Set<ThreadedRegion<TickRegionData, TickRegionSectionData>>> TOUCHED = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** What to stop before the task starts, so that it does not find these regions in the middle of an event. */
+    public static java.util.Collection<ThreadedRegion<TickRegionData, TickRegionSectionData>> expectedRegions(final @Nullable Object key) {
+        final var last = key == null ? null : TOUCHED.get(key);
+        if (last == null) {
+            return List.of();
+        }
+        return last.stream().filter(region -> !region.isDead()).toList();
+    }
+
+    /** Whether nothing more has to be stopped for this task than what is already. */
+    public static boolean hasExpectedRegions(final @Nullable Object key) {
+        return !shared || expectedRegions(key).stream().allMatch(MainThread::isOwned);
+    }
+
+    /** Remembers for the next time what the task touched since {@link #beginTask}. */
+    public static void endTask(final @Nullable Object key) {
+        if (key == null) {
+            return;
+        }
+        if (touched.isEmpty()) {
+            TOUCHED.remove(key);
+        } else {
+            TOUCHED.put(key, touched);
+            touched = newRegionSet();
+        }
+    }
+
+    public static void runTasks(final Object source, final java.util.Collection<ThreadedRegion<TickRegionData, TickRegionSectionData>> first, final Runnable task) {
+        if (!SINGLE_REGIONS || isOwner() || TickGate.isInRegionTick() || !canShareFromOutside()) {
             run(source, task);
             return;
         }
-        final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
-        TickGate.enterShared();
-        final long since = PauseStats.ENABLED ? System.nanoTime() : 0L;
+        final long asked = System.nanoTime();
+        final java.util.Set<Object> parked = TickGate.enterSharedFromOutside(first);
+        PauseStats.entered(PauseStats.NO_REGION, source, asked);
         shared = true;
-        try {
-            own(() -> {
-                task.run();
-                return null;
-            }, true);
-        } finally {
-            if (PauseStats.ENABLED) {
-                PauseStats.add("own region: " + source, asked, since, System.nanoTime());
+        own(() -> {
+            for (final var region : first) {
+                if (parked.contains(region)) {
+                    OWNED.add(region);
+                } else if (region.tryMarkTicking(() -> false)) {
+                    HELD.add(region);
+                    OWNED.add(region);
+                } // else it died or waits to be merged since we looked
             }
+            task.run();
+            return null;
+        }, true);
+    }
+
+    /** Not while the server starts or stops: nothing ticks then, or not reliably. */
+    private static boolean canShareFromOutside() {
+        return Thread.currentThread() instanceof TickThreadRunner runner ? runner.compatInTick : !(Thread.currentThread() instanceof TickThread);
+    }
+
+    /** What needed all regions to stand still when it last ran outside of a region. */
+    private static final java.util.Set<Object> NEED_ALL = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Runs plugin code like {@link #run}, but only stops the regions it touches. In a region tick it starts in that region, elsewhere in none.
+     *
+     * @param source what this is for. What needed all regions once starts with a pause of all the next time, unless it is in a region.
+     */
+    public static void runSharing(final Object source, final Runnable task) {
+        if (SINGLE_REGIONS && !isOwner() && TickGate.isInRegionTick()) {
+            runInOwnRegion(source, task);
+        } else {
+            runOutside(source, task);
         }
+    }
+
+    private static void runOutside(final Object source, final Runnable task) {
+        if (!SINGLE_REGIONS || isOwner() || TickGate.isInRegionTick() || !canShareFromOutside()) {
+            run(source, task);
+            return;
+        }
+        final Object key = source instanceof String ? source : source.getClass();
+        final boolean all = NEED_ALL.contains(key);
+        final Runnable remembering = () -> {
+            beginTask();
+            try {
+                task.run();
+            } finally {
+                endTask(key);
+                if (neededAll != all) {
+                    if (neededAll) NEED_ALL.add(key); else NEED_ALL.remove(key);
+                }
+            }
+        };
+        if (all) {
+            run(source, remembering);
+        } else {
+            runTasks(source, expectedRegions(key), remembering);
+        }
+    }
+
+    /** From here on {@link #neededAll} is about one plugin task. */
+    public static void beginTask() {
+        neededAll = false;
+        touched = newRegionSet();
+    }
+
+    /** Whether the plugin task needed all regions to stand still, so that next time it better starts like that. */
+    public static boolean neededAll() {
+        return neededAll;
     }
 
     private static <T> T call(final Object source, final Supplier<T> task) {
@@ -217,23 +447,17 @@ public final class MainThread {
             }
         }
 
-        if (PauseStats.ENABLED) {
-            final long asked = System.nanoTime();
-            final boolean gate = TickGate.enter();
-            final long since = System.nanoTime();
-            try {
-                return own(task, gate);
-            } finally {
-                PauseStats.add(source, asked, since, System.nanoTime());
-            }
-        }
-        return own(task, TickGate.enter());
+        final long asked = System.nanoTime();
+        final boolean gate = TickGate.enter();
+        PauseStats.entered(PauseStats.ALL_REGIONS, source, asked);
+        return own(task, gate);
     }
 
     private static <T> T own(final Supplier<T> task, final boolean entered) {
         owner = Thread.currentThread();
         depth = 1;
         final Context before = context();
+        ownRegion = before.region;
         try {
             return task.get();
         } finally {
@@ -243,8 +467,11 @@ public final class MainThread {
                 background = false;
                 release();
             } finally {
+                PauseStats.left();
                 depth = 0;
                 shared = false;
+                ownRegion = null;
+                OWNED.clear();
                 owner = null;
                 if (entered) {
                     TickGate.leave();
@@ -305,7 +532,8 @@ public final class MainThread {
         if (isCurrent()) {
             return task.get();
         }
-        final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
+        final String plugin = PauseStats.callingPlugin();
+        final long asked = System.nanoTime();
         // Without a wait at first: a plugin whose main thread waits for this one may make thousands of calls here.
         long wait = 0L;
         while (!TickGate.tryEnter(wait)) {
@@ -330,14 +558,14 @@ public final class MainThread {
             }
         }
         background = true;
-        final long since = PauseStats.ENABLED ? System.nanoTime() : 0L;
+        PauseStats.entered(PauseStats.ALL_REGIONS, "background thread", asked);
         try {
-            return own(task, true);
+            return own(() -> {
+                PauseStats.begin(plugin);
+                return task.get();
+            }, true);
         } finally {
             background = false;
-            if (PauseStats.ENABLED) {
-                PauseStats.add("background thread", asked, since, System.nanoTime());
-            }
         }
     }
 
@@ -349,7 +577,7 @@ public final class MainThread {
         background = true;
         otherThreadRegion = null;
         try {
-            if (shared) {
+            if (shared && ownRegion != null) {
                 makeAlone(); // for the main thread, which stands still in its tick
             }
             return task.get(); // regions it takes stay held until the main thread is done
@@ -424,7 +652,7 @@ public final class MainThread {
     }
 
     private static boolean canPause() {
-        return Thread.currentThread() instanceof TickThreadRunner runner && runner.compatInTick && !isCurrent() && isActive();
+        return Thread.currentThread() instanceof TickThreadRunner runner && runner.compatInTick && !isOwner() && isActive();
     }
 
     // ---- switching regions
@@ -437,7 +665,7 @@ public final class MainThread {
      * @return what {@link #exit} needs to switch back
      */
     public static @Nullable Object enter(final @Nullable Object target) {
-        if (!isOwner() || shared && isInOwnRegion(target) || !isCurrent()) {
+        if (!isOwner() || shared && isInOwnRegion(target)) {
             return null;
         }
         return switch (target) {
@@ -510,6 +738,13 @@ public final class MainThread {
         if (!(entity.level() instanceof ServerLevel level)) {
             return null;
         }
+        if (shared) {
+            final ThreadedRegion<TickRegionData, TickRegionSectionData> one = own(entity);
+            if (one != null) {
+                return enterRegion(one);
+            }
+            makeAlone();
+        }
         final RegionizedWorldData current = TickRegionScheduler.getCurrentRegionizedWorldData();
         if (current != null && current.world == level && current.hasEntity(entity)) {
             return null;
@@ -519,8 +754,11 @@ public final class MainThread {
 
     /** World-wide calls work from any region of that world, so stay if possible. */
     private static @Nullable Object enterWorld(final @Nullable ServerLevel level) {
+        if (level == null || !isCurrent()) {
+            return null;
+        }
         final ThreadedRegion<TickRegionData, TickRegionSectionData> current = TickRegionScheduler.getCurrentRegion();
-        if (level == null || current != null && current.regioniser.world == level) {
+        if (current != null && current.regioniser.world == level) {
             return null;
         }
         final ThreadedRegion<TickRegionData, TickRegionSectionData> any = anyRegion(level);
@@ -548,8 +786,15 @@ public final class MainThread {
 
     /** Switches to a chunk of a world. For server code that already works with chunk positions. */
     public static @Nullable Object enterChunk(final @Nullable ServerLevel level, final int chunkX, final int chunkZ) {
-        if (level == null || !isOwner() || shared && isInOwnRegion(level, chunkX, chunkZ) || !isCurrent()) {
+        if (level == null || !isOwner() || shared && isInOwnRegion(level, chunkX, chunkZ)) {
             return null;
+        }
+        if (shared) {
+            final ThreadedRegion<TickRegionData, TickRegionSectionData> one = own(level, chunkX, chunkZ);
+            if (one != null) {
+                return enterRegion(one);
+            }
+            makeAlone();
         }
         ThreadedRegion<TickRegionData, TickRegionSectionData> region = level.regioniser.getRegionAtUnsynchronised(chunkX, chunkZ);
         if (region == null) {
@@ -586,6 +831,9 @@ public final class MainThread {
     private static @Nullable Object enterGlobal() {
         if (TickRegionScheduler.getCurrentRegion() == null) {
             return null;
+        }
+        if (shared && !(ownRegion == null && Thread.currentThread() instanceof TickThreadRunner)) {
+            makeAlone(); // the global region ticks by itself
         }
         final Context before = context();
         set(null, RegionizedServer.getGlobalTickData());
@@ -637,7 +885,7 @@ public final class MainThread {
 
     /** The current region if the main thread is not a region thread. */
     public static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> otherThreadRegion() {
-        return isCurrent() ? otherThreadRegion : null;
+        return isOwner() ? otherThreadRegion : null;
     }
 
     /** Region data of this world for main thread code that is in another world or in none. */

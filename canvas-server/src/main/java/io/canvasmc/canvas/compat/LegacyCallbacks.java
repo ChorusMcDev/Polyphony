@@ -24,16 +24,26 @@ public final class LegacyCallbacks {
 
     public static void run(final @Nullable Plugin plugin, final Runnable task) {
         if (MainThread.isActive() && MainThread.isLegacy(plugin)) {
-            MainThread.run(task);
+            MainThread.runSharing(task, () -> counted(plugin.getName(), task));
         } else {
             task.run();
+        }
+    }
+
+    /** For {@link PauseStats}. */
+    private static void counted(final @Nullable String plugin, final Runnable task) {
+        final String before = PauseStats.begin(plugin);
+        try {
+            task.run();
+        } finally {
+            PauseStats.end(before);
         }
     }
 
     /** For callbacks that come without a plugin, the class loader tells who wrote them. */
     public static void runCode(final Object callback, final Runnable task) {
         if (MainThread.isActive() && LegacyPlugins.isLegacyCode(callback)) {
-            MainThread.run(task);
+            MainThread.runSharing(callback, () -> counted(PauseStats.pluginOf(callback.getClass()), task));
         } else {
             task.run();
         }
@@ -41,7 +51,7 @@ public final class LegacyCallbacks {
 
     /** Runs the task on the main thread, in the region of a block position. */
     public static void runAt(final org.bukkit.World world, final int blockX, final int blockZ, final Runnable task) {
-        MainThread.run(() -> {
+        MainThread.runSharing("callback at a place", () -> {
             final Object previous = MainThread.enter(world, blockX, blockZ);
             try {
                 task.run();
@@ -51,18 +61,22 @@ public final class LegacyCallbacks {
         });
     }
 
-    @SuppressWarnings("unchecked")
     public static <T, E extends Exception> T call(final boolean legacy, final ThrowingSupplier<T, E> task) throws E {
-        if (!legacy) {
-            return task.get();
-        }
+        return legacy ? LegacyCallbacks.<T, E>call("server command", null, task) : task.get();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T, E extends Exception> T call(final String source, final @Nullable String plugin, final ThrowingSupplier<T, E> task) throws E {
         final Object[] result = new Object[1];
         final Exception[] thrown = new Exception[1];
-        MainThread.run(() -> {
+        MainThread.runSharing(source, () -> {
+            final String before = PauseStats.begin(plugin);
             try {
                 result[0] = task.get();
             } catch (final Exception ex) {
                 thrown[0] = ex;
+            } finally {
+                PauseStats.end(before);
             }
         });
         if (thrown[0] != null) {
@@ -80,9 +94,33 @@ public final class LegacyCallbacks {
         return isLegacyCommand(context.getNodes().get(0).getNode(), context.getCommand());
     }
 
+    /** The command behind a node, if it is not one of brigadier. The dispatcher of the server has plain copies of such nodes. */
+    static @Nullable Command bukkitCommand(final com.mojang.brigadier.tree.CommandNode<?> node) {
+        final Object original = (Object) node instanceof BukkitCommandNode ? node : node.wrappedCached;
+        return original instanceof BukkitCommandNode bukkit ? bukkit.getBukkitCommand() : null;
+    }
+
+    private static @Nullable String commandPlugin(final com.mojang.brigadier.tree.CommandNode<?> root, final @Nullable Object executor) {
+        final Command command = bukkitCommand(root);
+        if (command != null) {
+            return command instanceof PluginIdentifiableCommand owned ? owned.getPlugin().getName() : PauseStats.pluginOf(command.getClass());
+        }
+        return root.apiCommandMeta != null ? root.apiCommandMeta.pluginMeta().getName()
+            : executor == null ? null : PauseStats.pluginOf(executor.getClass());
+    }
+
+    /** Runs a command, on the main thread if it belongs to a legacy plugin. */
+    public static <T, E extends Exception> T command(final CommandContext<?> context, final ThrowingSupplier<T, E> task) throws E {
+        if (!isLegacyCommand(context)) {
+            return task.get();
+        }
+        final com.mojang.brigadier.tree.CommandNode<?> root = context.getNodes().get(0).getNode();
+        return LegacyCallbacks.<T, E>call("/" + root.getName(), commandPlugin(root, context.getCommand()), task);
+    }
+
     public static boolean isLegacyCommand(final com.mojang.brigadier.tree.CommandNode<?> root, final @Nullable Object executor) {
-        if (root instanceof BukkitCommandNode node) {
-            final Command command = node.getBukkitCommand();
+        final Command command = bukkitCommand(root);
+        if (command != null) {
             return command instanceof PluginIdentifiableCommand owned
                 ? MainThread.isLegacy(owned.getPlugin())
                 : LegacyPlugins.isLegacyCode(command);
@@ -112,7 +150,7 @@ public final class LegacyCallbacks {
         final boolean legacy = MainThread.isActive()
             && messenger.getIncomingChannelRegistrations(channel).stream().anyMatch(r -> MainThread.isLegacy(r.getPlugin()));
         if (legacy) {
-            MainThread.run(() -> messenger.dispatchIncomingMessage(source, channel, data));
+            MainThread.runSharing("plugin message", () -> messenger.dispatchIncomingMessage(source, channel, data));
         } else {
             messenger.dispatchIncomingMessage(source, channel, data);
         }
