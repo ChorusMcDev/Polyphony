@@ -57,6 +57,10 @@ public final class MainThread {
     /** The main thread while it waits in plugin code and a background thread has its role. */
     private static volatile @Nullable Thread lender;
     private static final java.util.concurrent.locks.ReentrantLock LENDING = new java.util.concurrent.locks.ReentrantLock();
+    /** Whether the other regions still tick, because the owner has not left its own region yet. Only the owner changes it. */
+    private static volatile boolean shared;
+    /** Off until it is proven with all tests. */
+    private static final boolean OWN_REGION_EVENTS = Boolean.getBoolean("polyphony.ownRegionEvents");
     /** Whether the owner is a background thread. */
     private static volatile boolean background;
 
@@ -81,8 +85,31 @@ public final class MainThread {
         return LegacyPlugins.any();
     }
 
-    /** Whether the current thread is the main thread right now. Such a thread passes every thread check. */
+    /**
+     * Whether the current thread is the main thread right now. Such a thread passes every thread check, so if it was only in its own region
+     * until now, this stops all others first.
+     */
     public static boolean isCurrent() {
+        if (!isOwner()) {
+            return false;
+        }
+        if (shared) {
+            makeAlone();
+        }
+        return true;
+    }
+
+    private static void makeAlone() {
+        final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
+        TickGate.makeAlone();
+        shared = false;
+        if (PauseStats.ENABLED) {
+            PauseStats.add("left its own region", asked, System.nanoTime(), System.nanoTime());
+        }
+    }
+
+    /** {@link #isCurrent} for code that does not touch anything outside of the current region. */
+    static boolean isOwner() {
         final Thread thread = Thread.currentThread();
         // the last check is for a role that came back between the first two
         return owner == thread || lender == thread && awaitReturn(thread) || owner == thread;
@@ -140,8 +167,30 @@ public final class MainThread {
         return call(task, task);
     }
 
+    /** {@link #run} for a listener in the middle of a region tick, about something in that region. The other regions go on if possible. */
+    public static void runInOwnRegion(final Object source, final Runnable task) {
+        if (!OWN_REGION_EVENTS || isOwner() || !TickGate.isInRegionTick()) {
+            run(source, task);
+            return;
+        }
+        final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
+        TickGate.enterShared();
+        final long since = PauseStats.ENABLED ? System.nanoTime() : 0L;
+        shared = true;
+        try {
+            own(() -> {
+                task.run();
+                return null;
+            }, true);
+        } finally {
+            if (PauseStats.ENABLED) {
+                PauseStats.add("own region: " + source, asked, since, System.nanoTime());
+            }
+        }
+    }
+
     private static <T> T call(final Object source, final Supplier<T> task) {
-        if (isCurrent()) {
+        if (isOwner()) {
             final Context before = context();
             depth++;
             try {
@@ -178,6 +227,7 @@ public final class MainThread {
                 release();
             } finally {
                 depth = 0;
+                shared = false;
                 owner = null;
                 if (entered) {
                     TickGate.leave();
@@ -226,7 +276,7 @@ public final class MainThread {
 
     /** Whether plugins should see this thread as the main thread. Not so for a background thread that only has the regions paused. */
     public static boolean isPrimary() {
-        return isCurrent() && !background;
+        return isOwner() && !background;
     }
 
     /**
@@ -272,6 +322,9 @@ public final class MainThread {
         background = true;
         otherThreadRegion = null;
         try {
+            if (shared) {
+                makeAlone(); // for the main thread, which stands still in its tick
+            }
             return task.get(); // regions it takes stay held until the main thread is done
         } finally {
             otherThreadRegion = previousRegion;
@@ -357,7 +410,7 @@ public final class MainThread {
      * @return what {@link #exit} needs to switch back
      */
     public static @Nullable Object enter(final @Nullable Object target) {
-        if (!isCurrent()) {
+        if (!isOwner() || shared && isInOwnRegion(target) || !isCurrent()) {
             return null;
         }
         return switch (target) {
@@ -387,18 +440,35 @@ public final class MainThread {
 
     /** {@link #enter} for a position in a Bukkit world. */
     public static @Nullable Object enter(final org.bukkit.World world, final int blockX, final int blockZ) {
-        return isCurrent() ? enterChunk(level(world), blockX >> 4, blockZ >> 4) : null;
+        return enterChunk(level(world), blockX >> 4, blockZ >> 4);
     }
 
     /** Remembers the current region, for code that switches on the way without switching back. */
     public static @Nullable Object mark() {
-        return isCurrent() ? context() : null;
+        return isOwner() ? context() : null;
     }
 
     public static void exit(final @Nullable Object previous) {
         if (previous != null) {
             restore((Context) previous);
         }
+    }
+
+    /** Only for what is quick to find out. Everything else counts as outside. */
+    private static boolean isInOwnRegion(final @Nullable Object target) {
+        return switch (target) {
+            case CraftEntity entity -> isInOwnRegion(entity.getHandleRaw());
+            case net.minecraft.world.entity.Entity entity -> isInOwnRegion(entity.level(), entity.chunkPosition().x(), entity.chunkPosition().z());
+            case CraftBlock block -> block.getLevel() instanceof ServerLevel level && isInOwnRegion(level, block.getX() >> 4, block.getZ() >> 4);
+            case Location location -> location.isWorldLoaded() && isInOwnRegion(level(location.getWorld()), location.getBlockX() >> 4, location.getBlockZ() >> 4);
+            case org.bukkit.craftbukkit.CraftChunk chunk -> isInOwnRegion(level(chunk.getWorld()), chunk.getX(), chunk.getZ());
+            case null, default -> false;
+        };
+    }
+
+    private static boolean isInOwnRegion(final net.minecraft.world.level.@Nullable Level level, final int chunkX, final int chunkZ) {
+        final ThreadedRegion<TickRegionData, TickRegionSectionData> region = TickRegionScheduler.getCurrentRegion();
+        return region != null && region.regioniser.world == level && region.regioniser.getRegionAtUnsynchronised(chunkX, chunkZ) == region;
     }
 
     private static @Nullable ServerLevel level(final org.bukkit.World world) {
@@ -451,7 +521,7 @@ public final class MainThread {
 
     /** Switches to a chunk of a world. For server code that already works with chunk positions. */
     public static @Nullable Object enterChunk(final @Nullable ServerLevel level, final int chunkX, final int chunkZ) {
-        if (level == null || !isCurrent()) {
+        if (level == null || !isOwner() || shared && isInOwnRegion(level, chunkX, chunkZ) || !isCurrent()) {
             return null;
         }
         ThreadedRegion<TickRegionData, TickRegionSectionData> region = level.regioniser.getRegionAtUnsynchronised(chunkX, chunkZ);

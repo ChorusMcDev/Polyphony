@@ -434,7 +434,7 @@ index 9146f18a6a8ecfb3a3580f15df6d917deec8a903..b4805446e6bb286b1b620bcc14fbdec0
                  throw new RuntimeException("Could not run '%s' lifecycle event handler from %s".formatted(lifecycleEventType.name(), registeredHandler.owner().getPluginMeta().getDisplayName()), ex);
              } finally {
 diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
-index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..7d10421362dd70e28fb0898e566b2d0c6c7c4968 100644
+index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..3dcd6b47aa751efbce86b538a17094fc796ba657 100644
 --- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 +++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 @@ -2,7 +2,9 @@ package io.papermc.paper.plugin.manager;
@@ -464,7 +464,7 @@ index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..7d10421362dd70e28fb0898e566b2d0c
          // Canvas end - skip event if no listeners
          if (event.isAsynchronous() && this.server.isPrimaryThread()) {
              throw new IllegalStateException(event.getEventName() + " may only be triggered asynchronously.");
-@@ -46,35 +49,88 @@ class PaperEventManager {
+@@ -46,35 +49,93 @@ class PaperEventManager {
          }
          // Canvas - skip event if no listeners
  
@@ -492,7 +492,7 @@ index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..7d10421362dd70e28fb0898e566b2d0c
 +
 +    private void passOnMainThread(final Event event, final RegisteredListener[] listeners, final int from, final int to) {
 +        final Object target = foreignTarget(event);
-+        MainThread.run(event.getEventName(), () -> {
++        final Runnable pass = () -> {
 +            final Object previous = target == null ? null : MainThread.enter(target);
              try {
 -                registration.callEvent(event);
@@ -521,12 +521,17 @@ index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..7d10421362dd70e28fb0898e566b2d0c
 +                    MainThread.exit(previous);
                  }
              }
-+        });
++        };
++        if (target == null) {
++            MainThread.runInOwnRegion(event.getEventName(), pass);
++        } else {
++            MainThread.run(event.getEventName(), pass);
++        }
 +    }
 +
 +    // What the event is about, if this thread does not own it. Usually it does, and the main thread stays in this region.
 +    private static Object foreignTarget(final Event event) {
-+        if (MainThread.isCurrent()) {
++        if (MainThread.isPrimary()) {
 +            return null;
 +        }
 +        if (event instanceof org.bukkit.event.block.BlockEvent blockEvent) {

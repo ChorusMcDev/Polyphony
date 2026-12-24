@@ -590,7 +590,7 @@ index 37ed8e60511723472fa4152f3e34acee50004592..69bca332ed547305d49ccdea5cea4425
                  this.plugin.getLogger().log(Level.WARNING, "Location task for " + this.plugin.getDescription().getFullName()
                      + " in world " + world + " at " + chunkX + ", " + chunkZ + " generated an exception", thrown);
 diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
-index bfafbd4e145c4c3e4645ca93a4e19147f4f12448..632340b4462d1525f8813ba76040a3a0fc95d68d 100644
+index bfafbd4e145c4c3e4645ca93a4e19147f4f12448..3d9a92f83b7195abf82e3e90b4168fd91d7a66db 100644
 --- a/net/minecraft/commands/Commands.java
 +++ b/net/minecraft/commands/Commands.java
 @@ -207,7 +207,7 @@ public class Commands {
@@ -635,7 +635,7 @@ index bfafbd4e145c4c3e4645ca93a4e19147f4f12448..632340b4462d1525f8813ba76040a3a0
          ScoreboardCommand.register(this.dispatcher, context);
          SeedCommand.register(this.dispatcher, commandSelection != Commands.CommandSelection.INTEGRATED);
          VersionCommand.register(this.dispatcher, commandSelection != Commands.CommandSelection.INTEGRATED);
-@@ -264,7 +264,7 @@ public class Commands {
+@@ -264,14 +264,15 @@ public class Commands {
          TeleportCommand.register(this.dispatcher);
          TellRawCommand.register(this.dispatcher, context);
          // TestCommand.register(this.dispatcher, context); // Folia - region threading
@@ -644,7 +644,16 @@ index bfafbd4e145c4c3e4645ca93a4e19147f4f12448..632340b4462d1525f8813ba76040a3a0
          TimeCommand.register(this.dispatcher, context);
          TitleCommand.register(this.dispatcher, context);
          TriggerCommand.register(this.dispatcher);
-@@ -377,6 +377,14 @@ public class Commands {
+         WaypointCommand.register(this.dispatcher, context);
+         WeatherCommand.register(this.dispatcher);
+         WorldBorderCommand.register(this.dispatcher);
+-        if (false && JvmProfiler.INSTANCE.isAvailable()) { // Canvas - region threading
++        if (io.canvasmc.canvas.compat.LegacyPlugins.enabled()) net.minecraft.server.commands.DebugCommand.register(this.dispatcher); // Compat - usable while legacy plugins are loaded
++        if (io.canvasmc.canvas.compat.LegacyPlugins.enabled() && JvmProfiler.INSTANCE.isAvailable()) { // Canvas - region threading // Compat
+             JfrCommand.register(this.dispatcher);
+         }
+ 
+@@ -377,6 +378,14 @@ public class Commands {
      public void performCommand(final ParseResults<CommandSourceStack> command, final String commandString, final boolean throwCommandError) {
          org.spigotmc.AsyncCatcher.catchOp("Cannot perform command async");
          // Paper end
@@ -1172,6 +1181,23 @@ index 7758943c53dd5845ef7229f51ab2d050eee7be74..697e9e7e3546e5e36831707b46565e8b
      private static int listPacks(final CommandSourceStack source) {
 +        if (io.canvasmc.canvas.compat.MainThread.isCurrent()) return listEnabledPacks(source) + listAvailablePacks(source); // Compat
          return listEnabledPacks(source); // Canvas - region threading - we shouldn't include available packs, since we can't load datapacks safely in region threading
+     }
+ 
+diff --git a/net/minecraft/server/commands/DebugCommand.java b/net/minecraft/server/commands/DebugCommand.java
+index 95359c687c984c31d8f905ae7cfaa4ae8d3d703d..867ef6d9c270f79f0ab2815cdecca3ec7cf7d411 100644
+--- a/net/minecraft/server/commands/DebugCommand.java
++++ b/net/minecraft/server/commands/DebugCommand.java
+@@ -71,10 +71,12 @@ public class DebugCommand {
+     }
+ 
+     private static int start(final CommandSourceStack source) throws CommandSyntaxException {
++        source.sendFailure(Component.literal("The tick profiler is not available with several regions. Use /spark profiler instead.")); // Compat
+         return 0;
+     }
+ 
+     private static int stop(final CommandSourceStack source) throws CommandSyntaxException {
++        source.sendFailure(Component.literal("The tick profiler is not available with several regions. Use /spark profiler instead.")); // Compat
+         return 0;
      }
  
 diff --git a/net/minecraft/server/commands/ExecuteCommand.java b/net/minecraft/server/commands/ExecuteCommand.java
