@@ -3759,10 +3759,10 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
                  this.lastCharge = 0.0;
                  return true;
 diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
-index 262824d1f6a7d9d763058f8623dea35bbc65f44c..82df186960e131407c2379ffad0d231faa8cc0b4 100644
+index 262824d1f6a7d9d763058f8623dea35bbc65f44c..50d553990b4e2da7d0866f8c4bd318b42f7c664a 100644
 --- a/net/minecraft/world/level/biome/BiomeManager.java
 +++ b/net/minecraft/world/level/biome/BiomeManager.java
-@@ -40,6 +40,28 @@ public class BiomeManager {
+@@ -40,6 +40,41 @@ public class BiomeManager {
          int parentX = absX >> 2;
          int parentY = absY >> 2;
          int parentZ = absZ >> 2;
@@ -3779,6 +3779,19 @@ index 262824d1f6a7d9d763058f8623dea35bbc65f44c..82df186960e131407c2379ffad0d231f
 +        }
 +        return this.compat$getBiome(x, y, z);
 +    }
++
++    // Compat start
++    /** The biome at all eight corners of this cell, or null if they differ. Every block in the cell gets one of the eight. */
++    public @org.jspecify.annotations.Nullable Holder<Biome> compat$onlyBiome(final int cellX, final int cellY, final int cellZ) {
++        final Holder<Biome> first = this.noiseBiomeSource.getNoiseBiome(cellX, cellY, cellZ);
++        for (int i = 1; i < 8; i++) {
++            if (this.noiseBiomeSource.getNoiseBiome(cellX + (i >> 2), cellY + ((i >> 1) & 1), cellZ + (i & 1)) != first) {
++                return null;
++            }
++        }
++        return first;
++    }
++    // Compat end
 +
 +    private Holder<Biome> compat$getBiome(final int x, final int y, final int z) {
 +        int absX = x - 2;
@@ -3958,6 +3971,354 @@ index 7b1fb75a3a8e038fcc005f7c72b3e7af0c99cda1..f72f584cc7c7c1f4068d6b81cd9ce50a
              org.bukkit.World bworld = newLevel.getLevel().getWorld();
              org.bukkit.event.world.PortalCreateEvent portalEvent = new org.bukkit.event.world.PortalCreateEvent((java.util.List<org.bukkit.block.BlockState>) (java.util.List) blockList.getSnapshotBlocks(), bworld, entity.getBukkitEntity(), org.bukkit.event.world.PortalCreateEvent.CreateReason.END_PLATFORM);
              newLevel.getLevel().getCraftServer().getPluginManager().callEvent(portalEvent);
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index 45a42f68a2aff0f2dae5c7a1abca8c8c1ff81639..87b669b14d78eaf3dcdcfb3ec8979a380e77f25f 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -72,6 +72,77 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     }
+     // Paper end - optimise chunk generation
+ 
++    // Compat start
++    /** Rules and conditions that are used in several places are built once, so that they also answer once for each block. */
++    private final Map<Object, Object> compat$compiled = new IdentityHashMap<>();
++
++    public net.minecraft.world.level.levelgen.material.rule.RuleEvaluator compat$compile(final net.minecraft.world.level.levelgen.material.rule.MaterialRule rule) {
++        final Object known = this.compat$compiled.get(rule);
++        if (known != null) {
++            return (net.minecraft.world.level.levelgen.material.rule.RuleEvaluator)known;
++        }
++        final net.minecraft.world.level.levelgen.material.rule.RuleEvaluator compiled = rule.compile(this);
++        this.compat$compiled.put(rule, compiled);
++        return compiled;
++    }
++
++    public ConditionEvaluator compat$compile(final net.minecraft.world.level.levelgen.material.condition.MaterialCondition condition) {
++        final Object known = this.compat$compiled.get(condition);
++        if (known != null) {
++            return (ConditionEvaluator)known;
++        }
++        final ConditionEvaluator compiled = condition.compile(this);
++        this.compat$compiled.put(condition, compiled);
++        return compiled;
++    }
++
++    /** Set while a chunk's surface is built: remembers the biome cells in which every block has the same biome. */
++    net.minecraft.world.level.biome.@Nullable BiomeManager compat$biomes;
++    private @Nullable Object @Nullable [] compat$biomeCells;
++    private static final Object COMPAT_MIXED = new Object();
++
++    private Holder<Biome> compat$findBiome() {
++        final net.minecraft.world.level.biome.BiomeManager biomes = this.compat$biomes;
++        if (biomes != null) {
++            // a block's biome is one of those at the eight corners of its cell, see BiomeManager
++            final int cellX = (this.blockX - 2) >> 2;
++            final int cellY = (this.blockY - 2) >> 2;
++            final int cellZ = (this.blockZ - 2) >> 2;
++            final int x = cellX - ((this.expectedVolume.minBlockX() - 2) >> 2);
++            final int y = cellY - ((this.expectedVolume.minBlockY() - 2) >> 2);
++            final int z = cellZ - ((this.expectedVolume.minBlockZ() - 2) >> 2);
++            final int height = (this.expectedVolume.sizeY() >> 2) + 2;
++            if (x >= 0 && x < 5 && z >= 0 && z < 5 && y >= 0 && y < height) {
++                if (this.compat$biomeCells == null) {
++                    this.compat$biomeCells = new Object[5 * 5 * height];
++                }
++                final int index = (x * 5 + z) * height + y;
++                Object cell = this.compat$biomeCells[index];
++                if (cell == null) {
++                    final Holder<Biome> only = biomes.compat$onlyBiome(cellX, cellY, cellZ);
++                    this.compat$biomeCells[index] = cell = only == null ? COMPAT_MIXED : only;
++                }
++                if (cell != COMPAT_MIXED) {
++                    return (Holder<Biome>)cell;
++                }
++            }
++        }
++        return this.biomeGetter.apply(this.pos.set(this.blockX, this.blockY, this.blockZ));
++    }
++
++    /** The place of the current block in the chunk's volume, worked out once for each block. */
++    private int compat$index;
++    private long compat$indexUpdate = this.lastUpdateY - 1L;
++
++    private int compat$indexOfBlock() {
++        if (this.compat$indexUpdate != this.lastUpdateY) {
++            this.compat$index = this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
++            this.compat$indexUpdate = this.lastUpdateY;
++        }
++        return this.compat$index;
++    }
++    // Compat end
++
+     MaterialRuleContext(
+         final MaterialSystem system,
+         final RandomState randomState,
+@@ -123,7 +194,7 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+ 
+     public Holder<Biome> getBiome() {
+         if (this.biome == null) {
+-            this.biome = this.biomeGetter.apply(this.pos.set(this.blockX, this.blockY, this.blockZ));
++            this.biome = this.compat$findBiome(); // Compat
+         }
+ 
+         return this.biome;
+@@ -220,7 +291,7 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+             // Paper end - optimise chunk generation
+             sampler.sampleVolume(buffer, this.expectedVolume);
+             return () -> {
+-                int index = this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
++                int index = this.compat$indexOfBlock(); // Compat
+                 return index == -1 ? sampler.sampleValue(this.blockX, this.blockY, this.blockZ) : buffer.get(index);
+             };
+         } else {
+@@ -283,7 +354,7 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     public abstract static class LazyXZCondition implements ConditionEvaluator {
+         protected final MaterialRuleContext context;
+         private long lastUpdate;
+-        private @Nullable Boolean result;
++        private boolean result; // Compat - not boxed
+ 
+         protected LazyXZCondition(final MaterialRuleContext context) {
+             this.context = context;
+@@ -293,17 +364,13 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         @Override
+         public boolean test() {
+             long lastContextUpdate = this.context.lastUpdateXZ;
+-            if (lastContextUpdate == this.lastUpdate) {
+-                if (this.result == null) {
+-                    throw new IllegalStateException("Update triggered but the result is null");
+-                } else {
+-                    return this.result;
+-                }
+-            } else {
+-                this.lastUpdate = lastContextUpdate;
++            // Compat start - not boxed
++            if (lastContextUpdate != this.lastUpdate) {
+                 this.result = this.compute();
+-                return this.result;
++                this.lastUpdate = lastContextUpdate;
+             }
++            return this.result;
++            // Compat end
+         }
+ 
+         protected abstract boolean compute();
+@@ -312,7 +379,7 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     public abstract static class LazyYCondition implements ConditionEvaluator {
+         protected final MaterialRuleContext context;
+         private long lastUpdate;
+-        private @Nullable Boolean result;
++        private boolean result; // Compat - not boxed
+ 
+         protected LazyYCondition(final MaterialRuleContext context) {
+             this.context = context;
+@@ -322,17 +389,13 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         @Override
+         public boolean test() {
+             long lastContextUpdate = this.context.lastUpdateY;
+-            if (lastContextUpdate == this.lastUpdate) {
+-                if (this.result == null) {
+-                    throw new IllegalStateException("Update triggered but the result is null");
+-                } else {
+-                    return this.result;
+-                }
+-            } else {
+-                this.lastUpdate = lastContextUpdate;
++            // Compat start - not boxed
++            if (lastContextUpdate != this.lastUpdate) {
+                 this.result = this.compute();
+-                return this.result;
++                this.lastUpdate = lastContextUpdate;
+             }
++            return this.result;
++            // Compat end
+         }
+ 
+         protected abstract boolean compute();
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialSystem.java b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+index b339467cb268a023dd160d011bcc9ee94875fe01..7e785f51e885323dc4049d08c78043af0a63b7e6 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialSystem.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+@@ -144,6 +144,7 @@ public class MaterialSystem {
+             this, randomState, narrowedVolume, noiseChunk.cachingSamplers(), biomeManager::getBiome, generationContext, possibleBiomes
+         );
+         context.moonrise$setDensityBufferAllocator(BUFFERS_FOR_BUILD_SURFACE.get().acquire()); // Paper - optimise chunk generation - provide a buffer allocator to significantly reduce memory allocations
++        context.compat$biomes = biomeManager; // Compat
+         RuleEvaluator rule = ruleSource.compile(context);
+         BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
+ 
+@@ -168,11 +169,14 @@ public class MaterialSystem {
+                 int endY = protoChunk.getMinY();
+ 
+                 for (int y = height; y >= endY; y--) {
+-                    BlockState old = column.getBlock(y);
+-                    if (old.isAir()) {
++                    // Compat start - from here down to nextCeilingStoneY the search below has already found stone
++                    final boolean knownStone = nextCeilingStoneY <= y;
++                    BlockState old = knownStone ? null : column.getBlock(y);
++                    if (!knownStone && old.isAir()) {
+                         stoneAboveDepth = 0;
+                         waterHeight = Integer.MIN_VALUE;
+-                    } else if (!old.getFluidState().isEmpty()) {
++                    } else if (!knownStone && !old.getFluidState().isEmpty()) {
++                        // Compat end
+                         if (waterHeight == Integer.MIN_VALUE) {
+                             waterHeight = y + 1;
+                         }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
+index 8da4604be7c0715fee6eaeb5e39a12393c70890c..9bc5cfa4df5d4d2fb67ff7efe8946c082566fade 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
+@@ -25,11 +25,11 @@ public record BiomeCondition(HolderSet<Biome> biomes) implements MaterialConditi
+         Set<Holder<Biome>> possibleBiomes = ruleContext.possibleBiomes();
+         if (possibleBiomes != null) {
+             if (this.canNeverMatch(possibleBiomes)) {
+-                return () -> false;
++                return ConditionEvaluator.COMPAT_NEVER; // Compat
+             }
+ 
+             if (this.willAlwaysMatch(possibleBiomes)) {
+-                return () -> true;
++                return ConditionEvaluator.COMPAT_ALWAYS; // Compat
+             }
+         }
+ 
+diff --git a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+index 6be8973dfd6b4f24ccb2cab45063a6f108d8e938..3bca42d9eda586a309668b5a1e5025de847690b0 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
++++ b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+@@ -2,5 +2,10 @@ package net.minecraft.world.level.levelgen.material.condition;
+ 
+ @FunctionalInterface
+ public interface ConditionEvaluator {
++    // Compat start - conditions whose answer is the same in the whole chunk
++    ConditionEvaluator COMPAT_ALWAYS = () -> true;
++    ConditionEvaluator COMPAT_NEVER = () -> false;
++    // Compat end
++
+     boolean test();
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/MaterialCondition.java b/net/minecraft/world/level/levelgen/material/condition/MaterialCondition.java
+index c1cce514f0f2b072d1a1c23fc10be8436685ae83..b109bbea040d216b7348d6261a1ed2c2ca835477 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/MaterialCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/MaterialCondition.java
+@@ -31,7 +31,7 @@ public interface MaterialCondition {
+     record HolderHolder(Holder<MaterialCondition> holder) implements MaterialCondition {
+         @Override
+         public ConditionEvaluator compile(final MaterialRuleContext context) {
+-            return this.holder.value().compile(context);
++            return context.compat$compile(this.holder.value()); // Compat
+         }
+ 
+         @Override
+diff --git a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
+index fe2510dd7c184767249b3a7ef7ae2da07ae59e57..6c83da01d8fc3cc130f3329a3af1e5a80c3dd7d9 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
+@@ -17,6 +17,11 @@ public record NotCondition(MaterialCondition target) implements MaterialConditio
+     @Override
+     public ConditionEvaluator compile(final MaterialRuleContext context) {
+         ConditionEvaluator target = this.target.compile(context);
++        // Compat start - an answer that never changes stays that way
++        if (target == ConditionEvaluator.COMPAT_NEVER || target == ConditionEvaluator.COMPAT_ALWAYS) {
++            return target == ConditionEvaluator.COMPAT_NEVER ? ConditionEvaluator.COMPAT_ALWAYS : ConditionEvaluator.COMPAT_NEVER;
++        }
++        // Compat end
+         return () -> !target.test();
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java b/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java
+index c25262cb2db9c73cec35b1f74dd7cfb1b132599d..3d61799f3dcca0ce61cf8dbf1dcf69c010d0add0 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java
+@@ -23,7 +23,15 @@ public record ConditionRule(MaterialCondition ifTrue, MaterialRule thenRun) impl
+     @Override
+     public RuleEvaluator compile(final MaterialRuleContext context) {
+         ConditionEvaluator ifTrue = this.ifTrue.compile(context);
++        // Compat start - leave out what cannot apply in this chunk
++        if (ifTrue == ConditionEvaluator.COMPAT_NEVER) {
++            return RuleEvaluator.COMPAT_NEVER;
++        }
+         RuleEvaluator thenRun = this.thenRun.compile(context);
++        if (ifTrue == ConditionEvaluator.COMPAT_ALWAYS || thenRun == RuleEvaluator.COMPAT_NEVER) {
++            return thenRun;
++        }
++        // Compat end
+         return (blockX, blockY, blockZ) -> !ifTrue.test() ? null : thenRun.tryApply(blockX, blockY, blockZ);
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/rule/MaterialRule.java b/net/minecraft/world/level/levelgen/material/rule/MaterialRule.java
+index f57d0282a4ebf02307f34f99a6b178743921824b..6ceb398680062990ae7d02098a548e415789c4f8 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/MaterialRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/MaterialRule.java
+@@ -32,7 +32,7 @@ public interface MaterialRule {
+     record HolderHolder(Holder<MaterialRule> holder) implements MaterialRule {
+         @Override
+         public RuleEvaluator compile(final MaterialRuleContext context) {
+-            return this.holder.value().compile(context);
++            return context.compat$compile(this.holder.value()); // Compat
+         }
+ 
+         @Override
+diff --git a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
+index 26ef504c95d06457891badee90d0387d74c1d0cc..b3222fcc9524ca43ff06e409f1d57733827a1137 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
++++ b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
+@@ -5,5 +5,7 @@ import org.jspecify.annotations.Nullable;
+ 
+ @FunctionalInterface
+ public interface RuleEvaluator {
++    RuleEvaluator COMPAT_NEVER = (blockX, blockY, blockZ) -> null; // Compat - a rule that cannot apply in this chunk
++
+     @Nullable BlockState tryApply(int blockX, int blockY, int blockZ);
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java b/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java
+index a9cee750a9df27ba1a773445cd105a76c731d03b..82b12e58a33867a1cad1a9201f4bf743f87eec84 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java
+@@ -22,14 +22,28 @@ public record SequenceRule(List<MaterialRule> sequence) implements MaterialRule
+             return this.sequence.getFirst().compile(context);
+         }
+ 
+-        RuleEvaluator[] sequence = new RuleEvaluator[this.sequence.size()];
++        // Compat start - leave out what cannot apply in this chunk, and put sequences inside sequences into one
++        final List<RuleEvaluator> sequence = new java.util.ArrayList<>(this.sequence.size());
++
++        for (final MaterialRule rule : this.sequence) {
++            final RuleEvaluator compiled = rule.compile(context);
++            if (compiled instanceof Evaluator(RuleEvaluator[] inner)) {
++                sequence.addAll(java.util.Arrays.asList(inner));
++            } else if (compiled != RuleEvaluator.COMPAT_NEVER) {
++                sequence.add(compiled);
++            }
++        }
+ 
+-        for (int i = 0; i < sequence.length; i++) {
+-            sequence[i] = this.sequence.get(i).compile(context);
++        if (sequence.size() < 2) {
++            return sequence.isEmpty() ? RuleEvaluator.COMPAT_NEVER : sequence.getFirst();
+         }
++        return new Evaluator(sequence.toArray(new RuleEvaluator[0]));
++    }
+ 
+-        return (blockX, blockY, blockZ) -> {
+-            for (RuleEvaluator rule : sequence) {
++    private record Evaluator(RuleEvaluator[] sequence) implements RuleEvaluator {
++        @Override
++        public @org.jspecify.annotations.Nullable BlockState tryApply(final int blockX, final int blockY, final int blockZ) {
++            for (RuleEvaluator rule : this.sequence) {
+                 BlockState state = rule.tryApply(blockX, blockY, blockZ);
+                 if (state != null) {
+                     return state;
+@@ -37,6 +51,7 @@ public record SequenceRule(List<MaterialRule> sequence) implements MaterialRule
+             }
+ 
+             return null;
+-        };
++        }
+     }
++    // Compat end
+ }
 diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
 index 64e0df19c01f4bec585647d50c0ea72ac87158a9..7b473a2d8b9a0d2840ee4167b22f51171f768d2b 100644
 --- a/net/minecraft/world/level/storage/SavedDataStorage.java
