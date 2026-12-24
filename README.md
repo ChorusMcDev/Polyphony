@@ -87,12 +87,12 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 
 | Paper's public API methods (13,451, all tested) that behave the same | Main thread | Background threads |
 |---|---:|---:|
-| Everything counted | 99.62% | 98.17% |
-| Without expected differences, such as the server's name or random results | 99.81% | 99.19% |
+| Everything counted | 99.58% | 98.65% |
+| Without expected differences, such as the server's name or random results | 99.78% | 99.37% |
 
 - The second row also leaves out calls from background threads that work here but not on Paper, and values that differ only because a tick passed during the call.
-- We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. 160 of 9,295 test steps gave a different result, and we have not reviewed those yet.
-- These numbers come from builds shortly before the current one.
+- We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. In the first full run, 160 of 9,295 test steps gave a different result. We went through them, fixed the real bugs and ran most of the affected groups again. What we saw there afterwards was random values, their order or timing, and one differently worded Java error.
+- The speed was measured on builds shortly before the current one, the API methods on the current one.
 - Plugins that reach deep into server internals or load code in unusual ways can still fail.
 
 ### Which one should you use?
