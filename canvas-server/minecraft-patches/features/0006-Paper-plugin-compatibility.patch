@@ -3299,11 +3299,25 @@ index 502563aaf20a196d88d71e6d56dddea80f207d06..87dcb0dd94daea34989088ed66efa010
          }
          LivingEntity originalTarget = target;
 diff --git a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
-index 999a698b1e828be97180271dd5a9605fa5345b84..04a9bab142acd3be6745e99795e77ece2356e899 100644
+index 999a698b1e828be97180271dd5a9605fa5345b84..817e8509f2f9642874a44ddf68446c1431d556f0 100644
 --- a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
 +++ b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
-@@ -62,7 +62,7 @@ public class TargetingConditions {
+@@ -60,9 +60,21 @@ public class TargetingConditions {
+         if (targeter == target) {
+             return false;
          }
++        // Compat start - too far away, whatever the rest says. The other checks cost much more, and with many players most are far away
++        if (targeter != null && this.range > 0.0 && !net.minecraft.world.item.component.MobVisibility.compat$anyAboveNormal) {
++            final double most = Math.max(this.range, 2.0);
++            if (targeter.distanceToSqr(target.getX(), target.getY(), target.getZ()) > most * most) {
++                return false;
++            }
++        }
++        return this.compat$test(level, targeter, target);
++    }
++
++    private boolean compat$test(final ServerLevel level, final @Nullable LivingEntity targeter, final LivingEntity target) {
++        // Compat end
          // Canvas start - region threading
  
 -        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(target)) {
@@ -3381,6 +3395,26 @@ index fafa6af49de51b0de912b6898af723f515dedd44..b1bbeb4bf910dc7b34ad61bf87521215
              return InteractionResult.FAIL;
          }
          // Canvas end - region threading
+diff --git a/net/minecraft/world/item/component/MobVisibility.java b/net/minecraft/world/item/component/MobVisibility.java
+index 6c0c7d543f2f2d11e517ed47ddbb01c4032623b8..8bd43b3f051f5a140e7e7f9610e73feb1d16e5e0 100644
+--- a/net/minecraft/world/item/component/MobVisibility.java
++++ b/net/minecraft/world/item/component/MobVisibility.java
+@@ -12,6 +12,15 @@ import net.minecraft.util.ExtraCodecs;
+ import net.minecraft.world.entity.EntityType;
+ 
+ public record MobVisibility(HolderSet<EntityType<?>> targetingEntityTypes, float visibility) {
++    // Compat start - whether anything can be seen from further away than usual, see TargetingConditions
++    public static volatile boolean compat$anyAboveNormal;
++
++    public MobVisibility {
++        if (!(visibility <= 1.0F)) {
++            compat$anyAboveNormal = true;
++        }
++    }
++    // Compat end
+     public static final float MIN_VISIBILITY = 0.0F;
+     public static final float MAX_VISIBILITY = 10.0F;
+     public static final Codec<MobVisibility> CODEC = RecordCodecBuilder.create(
 diff --git a/net/minecraft/world/level/BaseCommandBlock.java b/net/minecraft/world/level/BaseCommandBlock.java
 index 2fa46f2713e196e3e45f1efdd70115ea02e8ea41..b953df2d3546e2902cb011cb3ee8d035778190a3 100644
 --- a/net/minecraft/world/level/BaseCommandBlock.java
@@ -3724,6 +3758,39 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
              if (mobSpawnCost == null) {
                  this.lastCharge = 0.0;
                  return true;
+diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
+index 262824d1f6a7d9d763058f8623dea35bbc65f44c..82df186960e131407c2379ffad0d231faa8cc0b4 100644
+--- a/net/minecraft/world/level/biome/BiomeManager.java
++++ b/net/minecraft/world/level/biome/BiomeManager.java
+@@ -40,6 +40,28 @@ public class BiomeManager {
+         int parentX = absX >> 2;
+         int parentY = absY >> 2;
+         int parentZ = absZ >> 2;
++        // Compat start - all eight candidates are in one section with a single biome
++        if ((parentX & 3) != 3 && (parentY & 3) != 3 && (parentZ & 3) != 3 && this.noiseBiomeSource instanceof net.minecraft.server.level.ServerLevel level) {
++            final net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkIfLoaded(parentX >> 2, parentZ >> 2);
++            final int section = (parentY >> 2) - level.getMinSectionY();
++            if (chunk != null && section >= 0 && section < chunk.getSections().length) {
++                final Holder<Biome> only = chunk.getSections()[section].compat$onlyBiome();
++                if (only != null) {
++                    return only;
++                }
++            }
++        }
++        return this.compat$getBiome(x, y, z);
++    }
++
++    private Holder<Biome> compat$getBiome(final int x, final int y, final int z) {
++        int absX = x - 2;
++        int absY = y - 2;
++        int absZ = z - 2;
++        int parentX = absX >> 2;
++        int parentY = absY >> 2;
++        int parentZ = absZ >> 2;
++        // Compat end
+         double fractX = (absX & 3) / 4.0;
+         double fractY = (absY & 3) / 4.0;
+         double fractZ = (absZ & 3) / 4.0;
 diff --git a/net/minecraft/world/level/biome/MobSpawnSettings.java b/net/minecraft/world/level/biome/MobSpawnSettings.java
 index f386dc61780326705f7fe0078a49474ebbd38bca..5a651fe1446e270727d5d409b178896769dd10c6 100644
 --- a/net/minecraft/world/level/biome/MobSpawnSettings.java
@@ -3860,6 +3927,24 @@ index 726397ecd5b9418174f480356f71da8cca037257..bc121d19d70295f5247889fdc9356ee6
      }
  
      @Override
+diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
+index 4e1359f85d66185c57a27302fd4672cd7e265874..ae1d503d87c93fb4cfbe40dcdbb09835dc15432b 100644
+--- a/net/minecraft/world/level/chunk/LevelChunkSection.java
++++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
+@@ -308,6 +308,13 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+         return this.biomes.get(quartX, quartY, quartZ);
+     }
+ 
++    // Compat start - the only biome in this section, or null if there may be more
++    public @org.jspecify.annotations.Nullable Holder<Biome> compat$onlyBiome() {
++        final PalettedContainer.Data<Holder<Biome>> data = this.biomes.data;
++        return data.palette().getSize() == 1 ? data.palette().valueFor(0) : null;
++    }
++    // Compat end
++
+     // CraftBukkit start
+     public void setNoiseBiome(int quartX, int quartY, int quartZ, Holder<Biome> biome) {
+         this.biomes.set(quartX, quartY, quartZ, biome);
 diff --git a/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java b/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
 index 7b1fb75a3a8e038fcc005f7c72b3e7af0c99cda1..f72f584cc7c7c1f4068d6b81cd9ce50a9a966eb2 100644
 --- a/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
