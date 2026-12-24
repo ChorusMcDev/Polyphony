@@ -63,6 +63,21 @@ If your plugin supports Folia, mark it with `folia-supported: true`. It then ski
 
 The `-D` flags and `--add-modules` go before `-jar`.
 
+### Memory
+
+Give a server for 100 players at least 10 GB. With Java's default settings the whole server can stop for about a second now and then, because Java cleans up its memory too late. Paper has the same defaults. Use one of these instead:
+
+- **Players mostly spread out:** `-Xms10G -Xmx10G -XX:+UseZGC`. Shortest stops.
+- **Players often in one place:** `-Xms10G -Xmx10G` and the [flags recommended for Paper](https://docs.papermc.io/paper/aikars-flags/).
+
+Measured once each with 100 simulated players and 10 GB:
+
+| | Default | Flags for Paper | ZGC |
+|---|---:|---:|---:|
+| Longest tick, spread out | 1,040 ms | 121 ms | 38 ms |
+| Longest tick, one crowd | 228 ms | 215 ms | 164 ms |
+| TPS, one crowd | 10.9 | 11.1 | 9.9 |
+
 ## Known limits
 
 - **One crowded place** is one region and uses one thread. More cores do not help there.
