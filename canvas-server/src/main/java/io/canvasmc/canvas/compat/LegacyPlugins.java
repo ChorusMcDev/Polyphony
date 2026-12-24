@@ -23,7 +23,7 @@ public final class LegacyPlugins {
         private static final boolean VALUE = read();
 
         private static boolean read() {
-            final File file = new File("config/canvas-server.yml");
+            final File file = ConfigNames.server().toFile();
             return !file.isFile() || YamlConfiguration.loadConfiguration(file).getBoolean("compatibility.enabled", true);
         }
     }

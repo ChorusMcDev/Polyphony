@@ -815,7 +815,7 @@ index 58571a07c0cdc6c74ef46005c45ad4077046a9bf..3677771954b12df723899f50a93d4684
          }
          // Folia end - block plugins not marked as supported
 diff --git a/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java b/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java
-index cb9b13522a976b82bcb71cef486f11f4172e3e99..c8ba6a13f64b462ccd556b77b57c7ebc9ec94d81 100644
+index cb9b13522a976b82bcb71cef486f11f4172e3e99..866c019c00752d5f23317589b9b956f62efe3f5b 100644
 --- a/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java
 +++ b/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java
 @@ -56,7 +56,13 @@ public class ServerPluginProviderStorage extends ConfiguredProviderStorage<JavaP
@@ -826,7 +826,7 @@ index cb9b13522a976b82bcb71cef486f11f4172e3e99..c8ba6a13f64b462ccd556b77b57c7ebc
 +            // Compat start
 +            io.canvasmc.canvas.compat.LegacyPlugins.register(provided);
 +            if (io.canvasmc.canvas.compat.LegacyPlugins.isLegacy(provided.getPluginMeta())) {
-+                provided.getLogger().info(provided.getPluginMeta().getDisplayName() + " is not marked folia-supported, running it in compatibility mode");
++                io.canvasmc.canvas.GlobalConfiguration.LOGGER.info("{} is not marked folia-supported, running it in compatibility mode", provided.getPluginMeta().getDisplayName());
 +            }
 +            io.canvasmc.canvas.compat.LegacyCallbacks.run(provided, provided::onLoad);
 +            // Compat end
@@ -1733,3 +1733,28 @@ index 0000000000000000000000000000000000000000..3f66c744b9ee69430ea43cdcb0434e9c
 +++ b/src/main/resources/META-INF/services/io.papermc.paper.plugin.provider.classloader.PluginCallRewriter
 @@ -0,0 +1 @@
 +io.canvasmc.canvas.compat.CallRewriterService
+diff --git a/src/main/resources/log4j2.xml b/src/main/resources/log4j2.xml
+index 4d881018248133d51661b45a087ebafdca62be8f..f222e5fa5abafa0a26cd43e7a8f871a85f9932b8 100644
+--- a/src/main/resources/log4j2.xml
++++ b/src/main/resources/log4j2.xml
+@@ -2,15 +2,17 @@
+ <Configuration status="WARN" shutdownHook="disable">
+     <Appenders>
+         <Queue name="ServerGuiConsole">
+-            <PatternLayout pattern="[%d{HH:mm:ss} %level]: %msg{nolookups}%n" />
++            <PatternLayout pattern="%d{HH:mm:ss} | %-5level | %msg{nolookups}%n" />
+         </Queue>
+         <TerminalConsole name="TerminalConsole">
+             <PatternLayout>
+-                <LoggerNamePatternSelector defaultPattern="%highlightError{[%d{HH:mm:ss} %level]: [%logger] %msg%n%xEx{full}}">
++                <LoggerNamePatternSelector defaultPattern="%highlightError{%d{HH:mm:ss} | %-5level | %logger: %msg%n%xEx{full}}">
++                    <!-- Compat - our own console format, class names of the server without their package. The log file keeps the usual format, which log tools can read -->
++                    <PatternMatch key="ca.spottedleaf.,com.destroystokyo.paper.,io.papermc.paper.,io.canvasmc." pattern="%highlightError{%d{HH:mm:ss} | %-5level | %logger{1}: %msg%n%xEx{full}}" />
+                     <!-- Log root, Minecraft, Mojang and Bukkit loggers without prefix -->
+                     <!-- Disable prefix for various plugins that bypass the plugin logger -->
+                     <PatternMatch key=",net.minecraft.,Minecraft,com.mojang.,com.sk89q.,ru.tehkode.,Minecraft.AWE"
+-                                  pattern="%highlightError{[%d{HH:mm:ss} %level]: %msg%n%xEx{full}}" />
++                                  pattern="%highlightError{%d{HH:mm:ss} | %-5level | %msg%n%xEx{full}}" />
+                 </LoggerNamePatternSelector>
+             </PatternLayout>
+         </TerminalConsole>

@@ -41,7 +41,7 @@ public class WorldDistanceSubCommand implements SubCommand {
 
     @Override
     public LiteralArgumentBuilder<CommandSourceStack> construct(final LiteralArgumentBuilder<CommandSourceStack> base, final CommandBuildContext buildContext) {
-        return base.requires(stack -> stack.hasPermission(Permissions.COMMANDS_ADMIN, "canvas.command.worlddistance"))
+        return base.requires(stack -> stack.hasPermission(Permissions.COMMANDS_ADMIN, "polyphony.command.worlddistance"))
             .then(argument("type", StringArgumentType.word())
                 .suggests((_, builder) -> {
                     builder.suggest("view");

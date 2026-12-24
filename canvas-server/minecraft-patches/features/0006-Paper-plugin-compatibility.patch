@@ -161,6 +161,162 @@ index 82b442ba290dedcd2c76ef5830ed0f8a8d95fd8d..dca4e5d4031a7264aa6c1bab063eb5f9
          final boolean searchingOneChunk = minChunkX == maxChunkX && minChunkZ == maxChunkZ;
          // Canvas end - region threading
  
+diff --git a/io/canvasmc/canvas/commands/CanvasCommands.java b/io/canvasmc/canvas/commands/CanvasCommands.java
+index c777f4416680da6ec868a5bb40805e5075406f1f..ce4cd2d5e533a9bdb434d74c673d12552933d1d1 100644
+--- a/io/canvasmc/canvas/commands/CanvasCommands.java
++++ b/io/canvasmc/canvas/commands/CanvasCommands.java
+@@ -53,7 +53,7 @@ public class CanvasCommands {
+     }
+ 
+     public static Predicate<CommandSourceStack> permission(final String node) {
+-        return source -> source.hasPermission(Permissions.COMMANDS_ADMIN, "canvas.command." + node);
++        return source -> source.hasPermission(Permissions.COMMANDS_ADMIN, "polyphony.command." + node);
+     }
+ 
+     private void internalRegister(final Class<? extends SubCommand> command) {
+@@ -72,7 +72,7 @@ public class CanvasCommands {
+     }
+ 
+     public void build(final CommandDispatcher<CommandSourceStack> dispatcher, final CommandBuildContext context) {
+-        final LiteralArgumentBuilder<CommandSourceStack> base = literal("canvas")
++        final LiteralArgumentBuilder<CommandSourceStack> base = literal("polyphony")
+             .requires(source -> {
+                 // the "base" is just the root command, "help" is builtin, so we need these hard coded
+                 boolean canUse = permission("help").test(source);
+@@ -101,12 +101,14 @@ public class CanvasCommands {
+                 dispatcher.register(sub.construct(literal(name)
+                     .requires(permission(name)), context));
+ 
+-                dispatcher.register(sub.construct(literal("canvas:" + name)
++                dispatcher.register(sub.construct(literal("polyphony:" + name)
+                     .requires(permission(name)), context));
+             }
+         }
+ 
+         HelpCommand.constructHelpSystem(base, () -> this.subCommands);
+-        dispatcher.register(base);
++        final var root = dispatcher.register(base);
++        // the name Canvas uses for it keeps working
++        dispatcher.register(literal("canvas").requires(root.getRequirement()).executes(root.getCommand()).redirect(root));
+     }
+ }
+diff --git a/io/canvasmc/canvas/commands/HelpCommand.java b/io/canvasmc/canvas/commands/HelpCommand.java
+index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..28f8f5f5da7a40362f99f7d3f8ccd2ac50632385 100644
+--- a/io/canvasmc/canvas/commands/HelpCommand.java
++++ b/io/canvasmc/canvas/commands/HelpCommand.java
+@@ -48,7 +48,7 @@ public class HelpCommand {
+             audience instanceof CraftPlayer craftPlayer && CanvasCommands.permission("help").test(craftPlayer.getHandle().createCommandSourceStack())
+         ) {
+             // audience is a player and has "help" permissions
+-            craftPlayer.performCommand("canvas help");
++            craftPlayer.performCommand("polyphony help");
+         }
+         else {
+             audience.sendMessage(Component.text("You do not have the required permissions to run this command", NamedTextColor.RED));
+@@ -100,13 +100,13 @@ public class HelpCommand {
+         final TextComponent.Builder builder
+     ) {
+         builder.append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+-            .append(Component.text("Canvas Commands", HEADER, TextDecoration.BOLD))
++            .append(Component.text("Polyphony Commands", HEADER, TextDecoration.BOLD))
+             .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+             .appendNewline();
+ 
+         for (final SubCommand subCommand : commands.get()) {
+             final String name = subCommand.getName();
+-            if (!bukkitSender.hasPermission("canvas.command." + name)) {
++            if (!bukkitSender.hasPermission("polyphony.command." + name)) {
+                 continue;
+             }
+ 
+@@ -143,24 +143,21 @@ public class HelpCommand {
+                     Lists.asList(
+                         ActionButton.create(
+                             Component.text("Useful links"),
+-                            Component.text("A list of useful links for CanvasMC"),
++                            Component.text("Canvas, the project Polyphony is based on"),
+                             155,
+                             DialogAction.staticAction(ClickEvent.showDialog(Dialog.create(builder1 -> builder1.empty()
+                                 .base(
+                                     DialogBase.builder(
+                                         getGradientForCanvasTitled("Links")
+                                     ).body(List.of(DialogBody.plainMessage(
+-                                        Component.text("This is a list of all CanvasMCs important links. If you need support, join the CanvasMC discord server, linked below, and ask there. Do not ask in Paper's discord server!")
++                                        Component.text("Polyphony is based on Canvas. Please do not ask the Canvas or Paper teams for help with Polyphony.")
+                                     ))).build()
+                                 ).type(
+                                     DialogType.multiAction(
+                                         List.of(
+-                                            getLink("Discord", "https://canvasmc.io/discord/", "Click to open the discord server invite"),
+-                                            getLink("Website", "https://canvasmc.io/", "Click to open our website"),
++                                            getLink("Website", "https://canvasmc.io/", "Click to open the Canvas website"),
+                                             getLink("Source", "https://github.com/CraftCanvasMC/Canvas/", "Click to open the CanvasMC source repository"),
+-                                            getLink("Issues", "https://github.com/CraftCanvasMC/Canvas/issues/", "Click to open our issues page on our repository"),
+                                             getLink("Docs", "https://docs.canvasmc.io/canvas/introduction/", "Click to open Canvas' documentation"),
+-                                            getLink("Modrinth", "https://modrinth.com/organization/canvasmc/", "Click to open Canvas' Modrinth org"),
+                                             ActionButton.builder(Component.text("Go back"))
+                                                 .width(100)
+                                                 .action(DialogAction.staticAction(ClickEvent.callback(GO_BACK_ACTION)))
+@@ -189,7 +186,7 @@ public class HelpCommand {
+ 
+         final TextComponent.Builder builder = Component.text()
+             .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+-            .append(Component.text("/canvas " + name, HEADER, TextDecoration.BOLD))
++            .append(Component.text("/polyphony " + name, HEADER, TextDecoration.BOLD))
+             .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+             .appendNewline()
+             .appendNewline();
+@@ -199,7 +196,7 @@ public class HelpCommand {
+             .appendNewline();
+ 
+         builder.append(Component.text("  Permission   ", MUTED).decorate(TextDecoration.BOLD))
+-            .append(Component.text("canvas.command." + name, ACCENT))
++            .append(Component.text("polyphony.command." + name, ACCENT))
+             .appendNewline();
+ 
+         builder.append(Component.text("  Standalone   ", MUTED).decorate(TextDecoration.BOLD))
+@@ -222,8 +219,8 @@ public class HelpCommand {
+         return subCommands.stream().map((subCommand) -> {
+             final String description = subCommand.getDescription();
+             final String name = subCommand.getName();
+-            final String baseCommand = subCommand.isAllowedSelfCommand() ? "/" + name : "/canvas " + name;
+-            final String permission = "canvas.command." + name;
++            final String baseCommand = subCommand.isAllowedSelfCommand() ? "/" + name : "/polyphony " + name;
++            final String permission = "polyphony.command." + name;
+ 
+             // if source doesn't have permission, don't show
+             if (!CanvasCommands.permission(name).test(context.getSource())) {
+@@ -252,7 +249,7 @@ public class HelpCommand {
+                                 ),
+                                 DialogBody.plainMessage(
+                                     Component.text(
+-                                        subCommand.isAllowedSelfCommand() ? "You are able to use this outside of \"/canvas\"" : "This is strictly only a Canvas sub command",
++                                        subCommand.isAllowedSelfCommand() ? "You are able to use this outside of \"/polyphony\"" : "This is strictly only a Polyphony sub command",
+                                         ACCENT
+                                     )
+                                 )
+@@ -276,7 +273,7 @@ public class HelpCommand {
+ 
+     private static Component getGradientForCanvasTitled(final String textContent) {
+         return Util.gradient(
+-            "CanvasMC - " + textContent,
++            "Polyphony - " + textContent,
+             style -> style.decorate(TextDecoration.BOLD),
+             TextColor.color(0xFF635BFF), TextColor.color(0xFFFF5CCF)
+         );
+diff --git a/io/canvasmc/canvas/commands/SubCommand.java b/io/canvasmc/canvas/commands/SubCommand.java
+index 558295060366f2590b3ebbdbfc53604d5d3fab2b..235cf15d209db2b165f6690439f5d0f4b66c5ee0 100644
+--- a/io/canvasmc/canvas/commands/SubCommand.java
++++ b/io/canvasmc/canvas/commands/SubCommand.java
+@@ -61,7 +61,7 @@ public interface SubCommand {
+ 
+     /**
+      * Returns the permission predicate for if the source stack in context has the permission node
+-     * {@code canvas.command.{sub command name}.{node arg}}
++     * {@code polyphony.command.{sub command name}.{node arg}}
+      *
+      * @param node
+      *     the node arg
 diff --git a/io/canvasmc/canvas/threadedregions/ScheduledHandleTickState.java b/io/canvasmc/canvas/threadedregions/ScheduledHandleTickState.java
 index 999f985053020769c71c558c256fd9198487fbe9..93fc3c6e8e3d2031d7c0999a040cb3136b8b79d7 100644
 --- a/io/canvasmc/canvas/threadedregions/ScheduledHandleTickState.java

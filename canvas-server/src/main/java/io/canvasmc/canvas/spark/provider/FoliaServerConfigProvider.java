@@ -140,10 +140,10 @@ public class FoliaServerConfigProvider extends ServerConfigProvider {
 
         private static Map<String, Path> getNestedFiles(final Path configDir) {
             final Map<String, Path> files = new LinkedHashMap<>();
-            files.put("canvas-server.yml", configDir.resolve("canvas-server.yml"));
-            files.put("world-defaults.yml", configDir.resolve("canvas-worlds.yml"));
+            files.put("polyphony-server.yml", configDir.resolve("polyphony-server.yml"));
+            files.put("world-defaults.yml", configDir.resolve("polyphony-worlds.yml"));
             for (final World world : Bukkit.getWorlds()) {
-                files.put(world.getName() + ".yml", world.getWorldFolder().toPath().resolve("canvas-patch.yml"));
+                files.put(world.getName() + ".yml", world.getWorldFolder().toPath().resolve("polyphony-patch.yml"));
             }
             return files;
         }

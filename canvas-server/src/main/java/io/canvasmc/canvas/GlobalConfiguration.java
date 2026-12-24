@@ -49,12 +49,12 @@ import org.slf4j.LoggerFactory;
 @NullMarked
 public class GlobalConfiguration extends Part {
 
-    private static final Path CONFIG_PATH = Path.of("config/canvas-server.yml").toAbsolutePath().normalize();
-    private static final String BROADCAST_PERMISSION = "canvas.broadcasting.receiver";
+    private static final Path CONFIG_PATH = io.canvasmc.canvas.compat.ConfigNames.server().toAbsolutePath().normalize();
+    private static final String BROADCAST_PERMISSION = "polyphony.broadcasting.receiver";
 
     protected static final int CHAR_LIM = 90;
 
-    public static final Logger LOGGER = LoggerFactory.getLogger("CanvasMC");
+    public static final Logger LOGGER = LoggerFactory.getLogger("Polyphony");
     public static final LockedReference<TimeSpan> AUTOSAVE_SPAN = new LockedReference<>(null);
 
     public static final int INFO = 0;
@@ -77,7 +77,7 @@ public class GlobalConfiguration extends Part {
     }
 
     public static void reload() {
-        LOGGER.info("Loading Canvas server configuration");
+        LOGGER.info("Loading the server configuration");
         ConfigurationProvider.buildSolidConfiguration(
             CONFIG_PATH,
             GlobalConfiguration::new,
@@ -108,16 +108,16 @@ public class GlobalConfiguration extends Part {
                 }
             },
             Style.create()
-                .literal("Global Configuration for CanvasMC").endLine()
+                .literal("Global Configuration for Polyphony").endLine()
                 .blank()
                 .wordWrap(
-                    "This is the server-wide configuration file provided by CanvasMC. This config holds options",
+                    "This is the server-wide configuration file of Polyphony. This config holds options",
                     "that are set across the entire server, and cannot be overridden per-world. You are free to modify,",
                     "add, or remove comments as you please."
                 ).endLine()
                 .blank()
                 .wordWrap(
-                    "You may refresh this configuration at runtime using the \"/canvas reload\" command, however",
+                    "You may refresh this configuration at runtime using the \"/polyphony reload\" command, however",
                     "it is not recommended to do this during production, as this can cause issues like unexpected crashes",
                     "or unintended behavior."
                 ).endLine()
@@ -125,14 +125,13 @@ public class GlobalConfiguration extends Part {
                 .wordWrap(
                     "All defaults for the options provided in this configuration are configured for upstream",
                     "compatibility over performance. You must do some manual configuration to get some of the performance",
-                    "benefits Canvas provides."
+                    "benefits Polyphony and Canvas provide."
                 ).endLine()
                 .blank()
                 .wordWrap(
-                    "If you have questions about certain configuration options please reach out in our discord. As a",
-                    "general rule, if you don't know what a certain option does, DO NOT TOUCH IT."
+                    "As a general rule, if you don't know what a certain option does, DO NOT TOUCH IT."
                 ).endLine()
-                .literal("https://canvasmc.io/discord")
+                .literal("Based on Canvas: https://github.com/CraftCanvasMC/Canvas")
                 .compile(60)
         );
     }
@@ -169,7 +168,7 @@ public class GlobalConfiguration extends Part {
             try {
                 RandomGeneratorFactory.of("Xoroshiro128PlusPlus");
             } catch (final Throwable ignored) {
-                broadcast("Canvas' faster random impl is not supported by your VM, falling back to legacy random", WARN);
+                broadcast("The faster random implementation is not supported by your VM, falling back to legacy random", WARN);
                 ENABLE_FASTER_RANDOM = false;
             }
 
@@ -229,7 +228,7 @@ public class GlobalConfiguration extends Part {
                 // RegionDataCommand.class // TODO - regiondata command
             );
 
-            broadcast("Registered all Canvas commands", INFO);
+            broadcast("Registered all Polyphony commands", INFO);
         }
 
         // we do not want to allow larger unit values, nobody should autosave in units larger than

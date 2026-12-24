@@ -48,9 +48,9 @@ public class WorldConfig extends Part {
     // we have a logger internally here for level-config related things, and should not be used globally. the global
     // config class should be the logger publicly used
 
-    private static final Logger LOGGER = LoggerFactory.getLogger("CanvasWorlds");
+    private static final Logger LOGGER = LoggerFactory.getLogger("Worlds");
 
-    private static final Path BASE_FILE = Path.of("config/canvas-worlds.yml").toAbsolutePath().normalize();
+    private static final Path BASE_FILE = io.canvasmc.canvas.compat.ConfigNames.worlds().toAbsolutePath().normalize();
 
     // for the default configuration, we do need a solid configuration for this or else the patchable
     // variant will fail to load, so we load this in the static block
@@ -63,7 +63,7 @@ public class WorldConfig extends Part {
             reload();
         } catch (final Throwable thrown) {
             // we at least need to make sure this is logged
-            LOGGER.error("Couldn't load Canvas worlds default configuration", thrown);
+            LOGGER.error("Couldn't load the worlds default configuration", thrown);
             throw thrown;
         }
     }
@@ -96,16 +96,16 @@ public class WorldConfig extends Part {
                 }
             },
             Style.create()
-                .literal("Worlds default configuration file for CanvasMC").endLine()
+                .literal("Worlds default configuration file for Polyphony").endLine()
                 .blank()
                 .wordWrap(
-                    "This is the defaults for the per-world configuration file for CanvasMC.",
+                    "This is the defaults for the per-world configuration file of Polyphony.",
                     "Each option can be overridden by the patch variant in each dimension folder. You are",
                     "free to modify, add, or remove comments as you please."
                 ).endLine()
                 .blank()
                 .wordWrap(
-                    "You may refresh this configuration at runtime using the \"/canvas reload\" command, however",
+                    "You may refresh this configuration at runtime using the \"/polyphony reload\" command, however",
                     "it is not recommended to do this during production, as this can cause issues like unexpected crashes",
                     "or unintended behavior."
                 ).endLine()
@@ -113,13 +113,10 @@ public class WorldConfig extends Part {
                 .wordWrap(
                     "All defaults for the options provided in this configuration are configured for upstream",
                     "compatibility over performance. You must do some manual configuration to get some of the performance",
-                    "benefits Canvas provides."
+                    "benefits Polyphony and Canvas provide."
                 ).endLine()
                 .blank()
-                .wordWrap(
-                    "If you have questions about certain configuration options please reach out in our discord"
-                ).endLine()
-                .literal("https://canvasmc.io/discord")
+                .literal("Based on Canvas: https://github.com/CraftCanvasMC/Canvas")
                 .compile(60)
         );
 
@@ -141,11 +138,11 @@ public class WorldConfig extends Part {
         final WorldConfig[] result = new WorldConfig[1];
 
         ConfigurationProvider.buildPatchableConfiguration(
-            MinecraftServer.getServer().storageSource.getDimensionPath(dimension).resolve("canvas-patch.yml"),
+            io.canvasmc.canvas.compat.ConfigNames.resolve(MinecraftServer.getServer().storageSource.getDimensionPath(dimension), "polyphony-patch.yml", "canvas-patch.yml"),
             BASE_FILE,
             WorldConfig::new,
             instance -> {
-                LOGGER.info("Loaded Canvas config patch for level {}", dimension.identifier());
+                LOGGER.info("Loaded config patch for level {}", dimension.identifier());
 
                 result[0] = instance;
 
@@ -156,7 +153,7 @@ public class WorldConfig extends Part {
                 .blank()
                 .wordWrap(
                     "This configuration file can be used to override the values in the default configuration",
-                    "for worlds defined in \"/config/canvas-worlds.yml\""
+                    "for worlds defined in \"/config/polyphony-worlds.yml\""
                 ).endLine()
                 .blank()
                 .wordWrap(

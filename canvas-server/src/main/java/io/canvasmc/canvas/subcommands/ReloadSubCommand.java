@@ -15,7 +15,7 @@ public class ReloadSubCommand implements SubCommand {
 
     @Override
     public String getDescription() {
-        return "Reloads the CanvasMC configuration";
+        return "Reloads the Polyphony configuration";
     }
 
     @Override
@@ -38,7 +38,7 @@ public class ReloadSubCommand implements SubCommand {
             WorldConfig.reload();
 
             GlobalConfiguration.broadcast(
-                "Reloaded all Canvas solid and patch configurations in " + Util.formatNanosToLargestWholeUnit(System.nanoTime() - start),
+                "Reloaded all solid and patch configurations in " + Util.formatNanosToLargestWholeUnit(System.nanoTime() - start),
                 GlobalConfiguration.INFO
             );
             return Command.SINGLE_SUCCESS;

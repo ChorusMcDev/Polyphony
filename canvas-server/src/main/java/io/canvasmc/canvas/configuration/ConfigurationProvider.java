@@ -343,7 +343,7 @@ public class ConfigurationProvider {
         final C defaultObject,
         final String... header
     ) {
-        LOGGER.info("{} doesn't exist, using flood fill", absolutePath.getFileName());
+        LOGGER.info("{} doesn't exist, creating it with the defaults", absolutePath.getFileName());
 
         final Node defaultRepresentation = YAML.represent(defaultObject);
         Token.injectComments(defaultObject.getClass(), defaultRepresentation, wrapLimit);

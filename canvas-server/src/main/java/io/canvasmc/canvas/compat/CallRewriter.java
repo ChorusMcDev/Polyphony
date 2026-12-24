@@ -55,7 +55,7 @@ public final class CallRewriter {
             }
         } catch (final RuntimeException e) {
             // Loading it unchanged fails later with a thread check, which is better than failing the plugin here
-            Logger.getLogger("Canvas").log(Level.SEVERE, "Could not rewrite a plugin class for region threading", e);
+            Logger.getLogger("Compatibility").log(Level.SEVERE, "Could not rewrite a plugin class for region threading", e);
             return bytes;
         }
     }
