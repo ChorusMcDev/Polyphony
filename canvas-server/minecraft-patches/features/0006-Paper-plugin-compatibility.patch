@@ -616,7 +616,7 @@ index ccfbec958e65b8cccabd5d6421ab9de50d00bd17..678cde052d874e9497fb2e333ac436ff
              return null;
          }
 diff --git a/io/papermc/paper/threadedregions/RegionizedServer.java b/io/papermc/paper/threadedregions/RegionizedServer.java
-index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..43d41fad50ab2f777029bb1e2e63fb2533a7a133 100644
+index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..78ad080c3c6359f93cfe79ef3d7ddda9dc121e49 100644
 --- a/io/papermc/paper/threadedregions/RegionizedServer.java
 +++ b/io/papermc/paper/threadedregions/RegionizedServer.java
 @@ -106,7 +106,7 @@ public final class RegionizedServer {
@@ -758,7 +758,32 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..43d41fad50ab2f777029bb1e2e63fb25
      }
      // Canvas start - region threading
  
-@@ -662,7 +738,7 @@ public final class RegionizedServer {
+@@ -517,7 +593,24 @@ public final class RegionizedServer {
+         return false;
+     }
+ 
++    // Compat start - plugins that make their own players add the connection to the list Paper ticks. Nothing here reads that list, so without this
++    // every such player would stay in memory for good
++    private static void compat$forgetClosedConnections() {
++        final net.minecraft.server.network.ServerConnectionListener listener = MinecraftServer.getServer().getConnection();
++        if (listener == null) {
++            return;
++        }
++        final List<Connection> added = listener.getConnections();
++        synchronized (added) {
++            if (!added.isEmpty()) {
++                added.removeIf(connection -> !connection.isConnecting() && !connection.isConnected() && !connection.preparing);
++            }
++        }
++    }
++    // Compat end
++
+     private void tickConnections() {
++        compat$forgetClosedConnections(); // Compat
+         final List<Connection> connections = new ArrayList<>(this.connections);
+         Collections.shuffle(connections); // shuffle to prevent people from "gaming" the server by re-logging
+         for (final Connection conn : connections) {
+@@ -662,7 +755,7 @@ public final class RegionizedServer {
      private void tickTime(final ServerLevel world, final long tickCount) {
          if (!getGlobalTickData().getTickManager().doesRunGameElements()) return; // Canvas - region threading
          if (world.tickTime) {
