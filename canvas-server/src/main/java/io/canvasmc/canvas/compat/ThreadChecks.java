@@ -70,6 +70,7 @@ final class ThreadChecks {
         "Cannot create explosion asynchronously",
         "Cannot create waypoint connection async",
         "Cannot die async",
+        "Cannot disconnect async",
         "Cannot disconnect waypoint async",
         "Cannot exit from end credits async",
         "Cannot generate tree asynchronously",

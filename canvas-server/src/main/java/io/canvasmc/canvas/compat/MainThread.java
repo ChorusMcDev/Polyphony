@@ -51,7 +51,7 @@ public final class MainThread {
         private static final TicketType<Long> KEEP_REGION = ChunkSystemTicketType.create("compat_keep_region", Long::compareTo);
     }
 
-    private static final long BLOCKED_AFTER_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(20);
+    private static final long BLOCKED_AFTER_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1);
 
     private static volatile @Nullable Thread owner;
     /** The main thread while it waits in plugin code and a background thread has its role. */
@@ -221,6 +221,7 @@ public final class MainThread {
         try {
             return task.get();
         } finally {
+            LENDING.lock(); // a background thread that borrowed the role has to be done before it ends
             try {
                 restore(before);
                 background = false;
@@ -232,6 +233,7 @@ public final class MainThread {
                 if (entered) {
                     TickGate.leave();
                 }
+                LENDING.unlock();
             }
         }
     }
@@ -288,13 +290,21 @@ public final class MainThread {
             return task.get();
         }
         final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
-        while (!TickGate.tryEnter(BLOCKED_AFTER_NANOS)) {
+        long wait = BLOCKED_AFTER_NANOS;
+        while (!TickGate.tryEnter(wait)) {
+            wait = Math.min(wait * 2, 16 * BLOCKED_AFTER_NANOS);
             final Thread main = owner;
             if (main != null && waitsInPlugin(main) && LENDING.tryLock()) {
                 try {
                     lender = main;
-                    if (owner == main && waitsInPlugin(main)) { // from here on it cannot go on without the role
-                        return borrow(main, task);
+                    if (owner == main) {
+                        owner = Thread.currentThread();
+                        // It may have woken up before it lost the role and be in the middle of something. If it still waits in plugin code
+                        // now, it cannot do anything to the server until it has the role back.
+                        if (waitsInPlugin(main)) {
+                            return borrow(main, task);
+                        }
+                        owner = main;
                     }
                 } finally {
                     lender = null;

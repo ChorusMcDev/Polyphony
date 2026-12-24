@@ -125,6 +125,25 @@ index fad788a6541a7e9edd42f699d2968897d446a353..21943143d382468021005b71a342a95b
              // update distance maps
              this.broadcastMap.update(currentChunkX, currentChunkZ, sendViewDistance + 1);
              this.loadTicketCleanup.update(currentChunkX, currentChunkZ, loadViewDistance + 1);
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 24badb52b90a0251c7bd05078dcc2eadbbe7b7d2..6681e9a7edd71fe45b12d2d1075dfa321bdff303 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -1687,6 +1687,14 @@ public final class ChunkHolderManager {
+ 
+     // only call on tick thread
+     private boolean processPendingFullUpdate() {
++        // Compat start - the main thread may have changed tickets of a world it is not in, whose own regions do the rest
++        if (io.canvasmc.canvas.compat.MainThread.isActive()) {
++            final var current = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegion();
++            if (current != null && current.getData().world != this.world && io.canvasmc.canvas.compat.MainThread.isCurrent()) {
++                return false;
++            }
++        }
++        // Compat end
+         // Folia start - region threading
+         final HolderManagerRegionData data = this.getCurrentRegionData();
+         if (data == null) {
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
 index cefcc23f4a9e3f811c67f05bb127068e05f1b963..99381820305bcc404b4fb3f15296a2a6c775d07f 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
@@ -904,7 +923,7 @@ index e95618f689e237d4915647a148ca66430f090ad6..f20d7eae259cd1d25aa920f39995c163
          if (this.runner != null) {
              this.state = GameTestTicker.State.RUNNING;
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index b2ed2ad36718fa31244a63e294247508340a3683..1425932500bafcd4e5b6b7ea212ccc3ec45c11d1 100644
+index b2ed2ad36718fa31244a63e294247508340a3683..c0b654a56c6f422b71d67056488892fc6108bdf2 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
 @@ -217,7 +217,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
@@ -1055,14 +1074,19 @@ index b2ed2ad36718fa31244a63e294247508340a3683..1425932500bafcd4e5b6b7ea212ccc3e
          if (true) throw new UnsupportedOperationException("Unsupported in region threading"); // Folia - region threading
          if (this.isStopped()) {
              throw new io.papermc.paper.util.ServerStopRejectedExecutionException("Server already shutting down"); // Paper - do not prematurely disconnect players on stop
-@@ -2337,13 +2374,18 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2337,13 +2374,23 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
          final Collection<String> packsToEnable, final io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause cause
      ) {
          // Paper end - Add ServerResourcesReloadedEvent
 +        // Compat start - the main thread runs its part of the reload itself, since this server has no task queue of its own
-+        final boolean compat = io.canvasmc.canvas.compat.MainThread.isCurrent();
++        // Like on Paper, a background thread only starts it and gets the future, and the main thread does its part in between other work.
++        final boolean background = io.canvasmc.canvas.compat.MainThread.isBackground()
++            || io.canvasmc.canvas.compat.MainThread.isCurrent() && !io.canvasmc.canvas.compat.MainThread.isPrimary();
++        final boolean compat = background || io.canvasmc.canvas.compat.MainThread.isCurrent();
 +        final java.util.concurrent.BlockingQueue<Runnable> queue = compat ? new java.util.concurrent.LinkedBlockingQueue<>() : null;
-+        final java.util.concurrent.Executor main = compat ? queue::add : this;
++        final java.util.concurrent.Executor main = background
++            ? task -> io.papermc.paper.threadedregions.RegionizedServer.getInstance().addTask(() -> io.canvasmc.canvas.compat.MainThread.run(task))
++            : compat ? queue::add : this;
 +        // Compat end
          CompletableFuture<Void> result = CompletableFuture.<ImmutableList>supplyAsync(
                  () -> packsToEnable.stream()
@@ -1075,7 +1099,7 @@ index b2ed2ad36718fa31244a63e294247508340a3683..1425932500bafcd4e5b6b7ea212ccc3e
              )
              .thenCompose(
                  packsToLoad -> {
-@@ -2357,7 +2399,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2357,7 +2404,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                              this.isDedicatedServer() ? Commands.CommandSelection.DEDICATED : Commands.CommandSelection.INTEGRATED,
                              this.getFunctionCompilationPermissions(),
                              this.executor,
@@ -1084,7 +1108,7 @@ index b2ed2ad36718fa31244a63e294247508340a3683..1425932500bafcd4e5b6b7ea212ccc3e
                              , io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.RELOAD // Paper - add registrar event cause
                          )
                          .whenComplete((unit, throwable) -> {
-@@ -2377,7 +2419,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2377,7 +2424,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                  this.worldData.setDataConfiguration(newConfig);
                  this.resources.managers.updateComponentsAndStaticRegistryTags();
                  this.resources.managers.getRecipeManager().finalizeRecipeLoading(this.worldData.enabledFeatures());
@@ -1093,13 +1117,16 @@ index b2ed2ad36718fa31244a63e294247508340a3683..1425932500bafcd4e5b6b7ea212ccc3e
                  // Paper start - we don't need to save everything, just advancements
                  // this.getPlayerList().saveAll();
                  for (final ServerPlayer player : this.getPlayerList().getPlayers()) {
-@@ -2398,7 +2440,21 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2398,7 +2445,24 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                  this.server.syncCommands(); // Refresh commands after event
                  // Paper end
                  new io.papermc.paper.event.server.ServerResourcesReloadedEvent(cause).callEvent(); // Paper - Add ServerResourcesReloadedEvent; fire after everything has been reloaded
 -            }, this);
 +            }, main); // Compat
 +        // Compat start - done when this returns, like Paper
++        if (background) {
++            return result;
++        }
 +        if (compat) {
 +            while (!result.isDone()) {
 +                try {
@@ -2282,7 +2309,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
  
          @Override
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 8212f956a80bb7ca5d39b55278b402d051c09802..30cfbacbd3235b43154de4be10e2fe3b3fc0f52c 100644
+index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c81067454929979f37211 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -687,12 +687,12 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -2339,6 +2366,15 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..30cfbacbd3235b43154de4be10e2fe3b
      public void doTick() {
          try {
              if (this.valid && (!this.isSpectator() || !this.touchingUnloadedChunk())) { // Paper - don't tick dead players that are not in the world currently (pending respawn)
+@@ -1394,7 +1415,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         // this.gameEvent(GameEvent.ENTITY_DIE); // Paper - move below event cancellation check
+         boolean showDeathMessage = this.level().getGameRules().get(GameRules.SHOW_DEATH_MESSAGES);
+         // CraftBukkit start - fire PlayerDeathEvent
+-        if (this.isRemoved()) {
++        if (this.isRemoved() || this.compat$isGone()) { // Compat - Paper has removed a dead player by now
+             return;
+         }
+         List<DefaultDrop> loot = new java.util.ArrayList<>(this.getInventory().getContainerSize()); // Paper - Restore vanilla drops behavior
 @@ -1886,6 +1907,16 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
                  reason
              );
@@ -2819,6 +2855,28 @@ index 8ce8e5bb666823f5e703b9ca3f6a8eab89d0d70c..a6927e2764d3bbd9e04d8ff5d9268ce6
              io.papermc.paper.threadedregions.RegionizedServer.getInstance().addTask(() -> canvas$removeFromBuckets(player));
              return;
          }
+diff --git a/net/minecraft/util/context/ContextMap.java b/net/minecraft/util/context/ContextMap.java
+index b800b5fe82665086ff1bd3791501d1e36e7d154c..4b7a512769fc7f53f0e4deb2aad30125030c608f 100644
+--- a/net/minecraft/util/context/ContextMap.java
++++ b/net/minecraft/util/context/ContextMap.java
+@@ -80,7 +80,7 @@ public final class ContextMap {
+                 }
+             }
+             if (invalid != null) {
+-                throw new IllegalArgumentException("Parameter not allowed in this parameter set: " + invalid);
++                throw new IllegalArgumentException("Parameters not allowed in this parameter set: " + Sets.difference(params, allowed));
+             }
+ 
+             ContextKey<?> missing = null;
+@@ -91,7 +91,7 @@ public final class ContextMap {
+                 }
+             }
+             if (missing != null) {
+-                throw new IllegalArgumentException("Missing required parameter: " + missing);
++                throw new IllegalArgumentException("Missing required parameters: " + Sets.difference(required, params));
+             }
+ 
+             return this.build();
 diff --git a/net/minecraft/world/damagesource/CombatTracker.java b/net/minecraft/world/damagesource/CombatTracker.java
 index 75c4e1966008826060047eead980b7b0f6e09ae4..96633b6cb0edcd5fbff9e174d3a2afd2044f3808 100644
 --- a/net/minecraft/world/damagesource/CombatTracker.java
@@ -2963,10 +3021,31 @@ index 9cd12e7781349a2d0b1dd2c41651409af1684db5..21543d21b01c0922f709d5eee0c59a55
      private static final Logger LOGGER = LogUtils.getLogger();
      private final Holder.Reference<EntityType<?>> builtInRegistryHolder = BuiltInRegistries.ENTITY_TYPE.createIntrusiveHolder(this);
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 54938ed3d9a5ccf958b3bdbfd2c88cdd1be30755..d34cfc66a3372a764f61769f46b264c40f93a495 100644
+index 54938ed3d9a5ccf958b3bdbfd2c88cdd1be30755..50cb0f8694ee268288be7267e333b477550e5d98 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
-@@ -863,7 +863,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -537,7 +537,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+ 
+         if (this.isDeadOrDying() && this.level().shouldTickDeath(this)) {
+             this.tickDeath();
+-        } else { this.broadcastedDeath = false; } // Folia - region threading
++        } else if (!this.compat$isGone()) { this.broadcastedDeath = false; } // Folia - region threading // Compat - see there
+ 
+         if (this.lastHurtByPlayerMemoryTime > 0) {
+             this.lastHurtByPlayerMemoryTime--;
+@@ -643,6 +643,11 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean broadcastedDeath = false; // Folia - region threading
++    // Compat start - Paper removes a dead player from the world until the respawn, even if a plugin sets the health meanwhile
++    public final boolean compat$isGone() {
++        return this.broadcastedDeath && this instanceof ServerPlayer && io.canvasmc.canvas.compat.LegacyPlugins.enabled();
++    }
++    // Compat end
+     protected void tickDeath() {
+         this.deathTime++;
+         if (level().canvasConfig().combat.removeRedDeathAnimation) this.deathTime = 20; // Canvas - remove red death animation
+@@ -863,7 +868,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
          if (this.locatorBarIcon.hasData()) {
              output.store("locator_bar_icon", Waypoint.Icon.CODEC, this.locatorBarIcon);
          }
@@ -2975,7 +3054,7 @@ index 54938ed3d9a5ccf958b3bdbfd2c88cdd1be30755..d34cfc66a3372a764f61769f46b264c4
      }
  
      // Paper start - Extend dropItem API
-@@ -1109,7 +1109,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -1109,7 +1114,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
      }
  
      public boolean canAttack(final LivingEntity target) {
@@ -2984,7 +3063,16 @@ index 54938ed3d9a5ccf958b3bdbfd2c88cdd1be30755..d34cfc66a3372a764f61769f46b264c4
          return (!(target instanceof Player) || this.level().getDifficulty() != Difficulty.PEACEFUL) && target.canBeSeenAsEnemy();
      }
  
-@@ -4609,6 +4609,12 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -2260,7 +2265,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+ 
+     @Override
+     public boolean isAlive() {
+-        return !this.dead && !this.isRemoved() && this.getHealth() > 0.0F; // Paper - Check this.dead // Canvas - cheapest check first
++        return !this.dead && !this.isRemoved() && this.getHealth() > 0.0F && !this.compat$isGone(); // Compat - dead players // Paper - Check this.dead // Canvas - cheapest check first
+     }
+ 
+     public boolean isLookingAtMe(
+@@ -4609,6 +4614,12 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
      }
      public RandomTeleportResult randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final Predicate<BlockState> isInvalidPosition, final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause) {
          // Paper end - teleport cause API
@@ -2997,7 +3085,7 @@ index 54938ed3d9a5ccf958b3bdbfd2c88cdd1be30755..d34cfc66a3372a764f61769f46b264c4
          double y = yy;
          Level level = this.level();
          WorldBorder worldBorder = level.getWorldBorder();
-@@ -4653,6 +4659,33 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -4653,6 +4664,33 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
                  return RandomTeleportResult.FAILURE; // Paper - teleport event
              }
  
