@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bali0531-RC <developer@bali0531.hu>
+Date: Thu, 24 Dec 2026 03:06:55 +0100
+Subject: [PATCH] Paper plugin compatibility
+
+Plugins without Folia support run as on Paper: on one main thread that pauses the regions and switches to the region owning what they touch.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/src/main/java/io/papermc/paper/plugin/provider/classloader/PluginCallRewriter.java b/src/main/java/io/papermc/paper/plugin/provider/classloader/PluginCallRewriter.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..b5c039cb00b6ceea90e2fdb187101c5681707246
+--- /dev/null
++++ b/src/main/java/io/papermc/paper/plugin/provider/classloader/PluginCallRewriter.java
+@@ -0,0 +1,33 @@
++package io.papermc.paper.plugin.provider.classloader;
++
++import io.papermc.paper.plugin.configuration.PluginMeta;
++import java.net.URLClassLoader;
++import java.util.function.BiConsumer;
++import net.kyori.adventure.util.Services;
++import org.jetbrains.annotations.ApiStatus;
++import org.jspecify.annotations.Nullable;
++
++// Compat start - the server rewrites the API calls of plugins that are not region aware
++@ApiStatus.Internal
++public interface PluginCallRewriter {
++
++    static PluginCallRewriter instance() {
++        return Provider.INSTANCE;
++    }
++
++    /**
++     * @param define defines an extra class in the loader of the rewritten one; only used for very old class files
++     */
++    byte[] rewrite(PluginMeta meta, byte[] bytecode, BiConsumer<String, byte[]> define);
++
++    /** A loader for the plugin's libraries whose classes are rewritten too, if needed. */
++    @Nullable URLClassLoader libraries(PluginMeta meta, @Nullable URLClassLoader loader);
++
++    class Provider {
++
++        private static final PluginCallRewriter INSTANCE = Services.service(PluginCallRewriter.class).orElseThrow();
++
++    }
++
++}
++// Compat end
+diff --git a/src/main/java/org/bukkit/map/MapRenderer.java b/src/main/java/org/bukkit/map/MapRenderer.java
+index cb7040876a99a5a7e49b81684ef0f3b79584c376..dcfcdd581db6d030754836eda6b523041da1aa7b 100644
+--- a/src/main/java/org/bukkit/map/MapRenderer.java
++++ b/src/main/java/org/bukkit/map/MapRenderer.java
+@@ -38,6 +38,17 @@ public abstract class MapRenderer {
+         return contextual;
+     }
+ 
++    // Compat start - from a newer Paper build
++    /**
++     * Whether this renderer is fine with its map being unloaded while unused. This server keeps maps loaded, so the answer changes nothing.
++     *
++     * @return true if the map may be unloaded
++     */
++    public boolean allowsMapUnload() {
++        return false;
++    }
++    // Compat end
++
+     /**
+      * Initialize this MapRenderer for the given map.
+      *
+diff --git a/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java b/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
+index c53cac5cbaa65a1c984043f69d159118c80fa6dd..9c4f327ea169ae904727914b6c70ec0e305b715a 100644
+--- a/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
++++ b/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
+@@ -69,7 +69,10 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
+         this.jar = jarFile; // Paper - use JarFile provided by SpigotPluginProvider
+         this.manifest = jar.getManifest();
+         this.url = file.toURI().toURL();
+-        this.libraryLoader = libraryLoader;
++        // Compat start - libraries of legacy plugins call the API too
++        this.libraryLoader = libraryLoader instanceof URLClassLoader urls
++            ? io.papermc.paper.plugin.provider.classloader.PluginCallRewriter.instance().libraries(description, urls) : libraryLoader;
++        // Compat end
+ 
+         this.logger = com.destroystokyo.paper.utils.PaperPluginLogger.getLogger(description); // Paper - Register logger early
+         // Paper start
+@@ -238,6 +241,12 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
+                 }
+ 
+                 classBytes = org.bukkit.Bukkit.getServer().getUnsafe().processClass(description, path, classBytes); // Paper
++                // Compat start - after Commodore, so renamed calls are rewritten
++                CodeSigner[] signers = entry.getCodeSigners();
++                CodeSource source = new CodeSource(url, signers);
++                classBytes = io.papermc.paper.plugin.provider.classloader.PluginCallRewriter.instance().rewrite(description, classBytes,
++                    (extraName, extra) -> defineClass(extraName, extra, 0, extra.length, source));
++                // Compat end
+ 
+                 int dot = name.lastIndexOf('.');
+                 if (dot != -1) {
+@@ -257,9 +266,6 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
+                     }
+                 }
+ 
+-                CodeSigner[] signers = entry.getCodeSigners();
+-                CodeSource source = new CodeSource(url, signers);
+-
+                 result = defineClass(name, classBytes, 0, classBytes.length, source);
+             }
+ 

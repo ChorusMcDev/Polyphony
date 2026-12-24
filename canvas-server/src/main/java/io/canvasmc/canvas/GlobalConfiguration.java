@@ -594,6 +594,21 @@ public class GlobalConfiguration extends Part {
     @Undocumented("Doesn't require docs.")
     public boolean blacklistNonPlayerEntitiesFromEnteringGatewayPortals = false;
 
+    // Compat start - LegacyPlugins reads this from the file
+    public Compatibility compatibility = new Compatibility();
+    public static class Compatibility extends Part {
+
+        {
+            option("enabled").docs(
+                "Loads plugins that are not marked folia-supported and runs their code as they expect it on Paper,",
+                "pausing all regions while it runs. When false, such plugins are refused. Needs a restart."
+            );
+        }
+
+        public boolean enabled = true;
+    }
+    // Compat end
+
     public Chat chat = new Chat();
     public static class Chat extends Part {
 

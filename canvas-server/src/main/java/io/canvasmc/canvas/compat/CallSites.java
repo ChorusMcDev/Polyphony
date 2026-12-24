@@ -1,0 +1,373 @@
+package io.canvasmc.canvas.compat;
+
+import io.papermc.paper.connection.PlayerGameConnection;
+import com.destroystokyo.paper.entity.Pathfinder;
+import io.papermc.paper.math.Position;
+import java.lang.invoke.CallSite;
+import java.lang.invoke.ConstantCallSite;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import org.bukkit.Chunk;
+import org.bukkit.Location;
+import org.bukkit.RegionAccessor;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.DoubleChest;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
+import org.jspecify.annotations.Nullable;
+import org.objectweb.asm.Type;
+
+/**
+ * Links the call sites made by {@link CallRewriter}. What a call has to {@link MainThread#enter} is decided once, from the method's
+ * declaration; calls that cannot touch a region are linked straight to their target.
+ */
+public final class CallSites {
+    private CallSites() {}
+
+    /** One way to find the region of a call in its arguments (receiver first). */
+    private interface Step {
+        @Nullable Object enter(Object[] args);
+    }
+
+    private static final Object MISS = new Object();
+    private static final Step[] NO_STEPS = new Step[0];
+    private static final Class<?>[] BOUND = {
+        Entity.class, Block.class, BlockState.class, Chunk.class, Location.class, Inventory.class, InventoryView.class,
+        DoubleChest.class, EntityEquipment.class, Pathfinder.class, PlayerGameConnection.class
+    };
+    private static final Set<String> PURE_LOCATION = Set.of(
+        "getX", "getY", "getZ", "getBlockX", "getBlockY", "getBlockZ", "getYaw", "getPitch", "getWorld", "setWorld", "setX", "setY", "setZ",
+        "setYaw", "setPitch", "set", "setRotation", "add", "subtract", "multiply", "offset", "zero", "distance", "distanceSquared", "length",
+        "lengthSquared", "clone", "getDirection", "setDirection", "toVector", "toString", "serialize", "normalizeYaw", "normalizePitch",
+        "toCenterLocation", "toBlockLocation", "toHighestLocationY", "toBlockKey", "toCenter", "toBlock", "x", "y", "z", "blockX", "blockY", "blockZ",
+        "isFinite", "checkFinite");
+    private static final Set<String> PURE_WORLD = Set.of("getName", "getUID", "getKey", "key", "getEnvironment", "getSeed", "getMinHeight", "getMaxHeight", "toString");
+    private static final Map<Method, Step[]> REFLECTED = new ConcurrentHashMap<>();
+
+    private static final MethodHandle ENTER;
+    private static final MethodHandle LEAVE;
+    private static final MethodHandle LEAVE_VOID;
+    private static final MethodHandle FAIL;
+    private static final MethodHandle REFLECT;
+    private static final MethodHandle FOUND;
+    private static final MethodHandle UNREFLECTED;
+    private static final MethodHandle BRAND;
+
+    static {
+        try {
+            final MethodHandles.Lookup own = MethodHandles.lookup();
+            ENTER = own.findStatic(CallSites.class, "enter", MethodType.methodType(Object.class, Step[].class, Object[].class));
+            LEAVE = own.findStatic(CallSites.class, "leave", MethodType.methodType(Object.class, Throwable.class, Object.class, Object.class));
+            LEAVE_VOID = own.findStatic(CallSites.class, "leave", MethodType.methodType(void.class, Throwable.class, Object.class));
+            FAIL = own.findStatic(CallSites.class, "fail", MethodType.methodType(Object.class, Supplier.class));
+            REFLECT = own.findStatic(CallSites.class, "reflect", MethodType.methodType(Object.class, MethodHandle.class, Method.class, Object.class, Object[].class));
+            FOUND = own.findStatic(CallSites.class, "found", MethodType.methodType(MethodHandle.class, MethodHandle.class, MethodHandles.Lookup.class, Class.class, String.class, MethodType.class));
+            UNREFLECTED = own.findStatic(CallSites.class, "unreflected", MethodType.methodType(MethodHandle.class, MethodHandle.class, MethodHandles.Lookup.class, Method.class));
+            BRAND = own.findStatic(CallSites.class, "isBrandCompatible", MethodType.methodType(boolean.class, io.papermc.paper.ServerBuildInfo.class, net.kyori.adventure.key.Key.class));
+        } catch (final ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    public static CallSite bootstrap(final MethodHandles.Lookup caller, final String name, final MethodType type,
+                                     final int isStatic, final String owner, final String descriptor) throws Throwable {
+        return new ConstantCallSite(link(caller, name, type, isStatic != 0, owner.replace('/', '.'), descriptor).asType(type));
+    }
+
+    private static MethodHandle link(final MethodHandles.Lookup caller, final String name, final MethodType erased,
+                                     final boolean isStatic, final String owner, final String descriptor) throws Throwable {
+        final ClassLoader loader = caller.lookupClass().getClassLoader();
+        final Class<?> type;
+        final MethodType signature;
+        final MethodHandle target;
+        // A missing method must fail here and now exactly like the instruction this replaced, not as a BootstrapMethodError
+        try {
+            type = Class.forName(owner, false, loader);
+        } catch (final ClassNotFoundException e) {
+            return failing(erased, () -> new NoClassDefFoundError(owner.replace('.', '/')));
+        }
+        try {
+            signature = MethodType.fromMethodDescriptorString(descriptor, loader);
+            // fixed arity, or asType would wrap the array of a varargs method into another array
+            target = (isStatic ? caller.findStatic(type, name, signature) : caller.findVirtual(type, name, signature)).asFixedArity();
+        } catch (final NoSuchMethodException | TypeNotPresentException e) {
+            return failing(erased, () -> new NoSuchMethodError(describe(owner, name, descriptor)));
+        } catch (final IllegalAccessException e) {
+            return failing(erased, () -> new IllegalAccessError(e.getMessage()));
+        }
+
+        if (type == Method.class && name.equals("invoke")) {
+            // target is bound to the plugin's class, which keeps reflection's access checks as they were
+            return MethodHandles.insertArguments(REFLECT, 0, target);
+        }
+        if (type == MethodHandles.Lookup.class) {
+            final MethodHandle wrap = name.equals("unreflect") ? UNREFLECTED : FOUND;
+            return MethodHandles.foldArguments(wrap, target);
+        }
+        if (type == io.papermc.paper.ServerBuildInfo.class && name.equals("isBrandCompatible")) {
+            return BRAND; // the other way to ask for Folia, see isFoliaOnly
+        }
+        return guard(target, plan(type, name, signature.parameterArray(), isStatic));
+    }
+
+    /** The way the JVM names a missing method. */
+    private static String describe(final String owner, final String name, final String descriptor) {
+        final StringBuilder text = new StringBuilder("'").append(Type.getReturnType(descriptor).getClassName()).append(' ').append(owner).append('.').append(name).append('(');
+        final Type[] params = Type.getArgumentTypes(descriptor);
+        for (int i = 0; i < params.length; i++) {
+            text.append(i == 0 ? "" : ", ").append(params[i].getClassName());
+        }
+        return text.append(")'").toString();
+    }
+
+    private static MethodHandle failing(final MethodType type, final Supplier<Error> error) {
+        return MethodHandles.dropArguments(MethodHandles.insertArguments(FAIL, 0, error), 0, type.parameterList()).asType(type);
+    }
+
+    private static Object fail(final Supplier<Error> error) {
+        throw error.get();
+    }
+
+    /** {@code try { enter; return target(args); } finally { exit; }} */
+    private static MethodHandle guard(final MethodHandle target, final Step[] plan) {
+        if (plan.length == 0) {
+            return target;
+        }
+        final MethodType type = target.type();
+        final MethodHandle enter = MethodHandles.insertArguments(ENTER, 0, (Object) plan)
+            .asCollector(Object[].class, type.parameterCount())
+            .asType(type.changeReturnType(Object.class));
+        final Class<?> result = type.returnType();
+        final MethodHandle leave = result == void.class ? LEAVE_VOID
+            : LEAVE.asType(MethodType.methodType(result, Throwable.class, result, Object.class));
+        final MethodHandle body = MethodHandles.dropArguments(target, 0, Object.class);
+        return MethodHandles.foldArguments(MethodHandles.tryFinally(body, leave), enter);
+    }
+
+    private static @Nullable Object enter(final Step[] plan, final Object[] args) {
+        for (final Step step : plan) {
+            final Object previous = step.enter(args);
+            if (previous != MISS) {
+                return previous;
+            }
+        }
+        return null;
+    }
+
+    private static Object leave(final Throwable thrown, final Object result, final Object previous) {
+        MainThread.exit(previous);
+        return result;
+    }
+
+    private static void leave(final Throwable thrown, final Object previous) {
+        MainThread.exit(previous);
+    }
+
+    static boolean isApi(final String className) {
+        return className.startsWith("org.bukkit.") || className.startsWith("io.papermc.paper.")
+            || className.startsWith("com.destroystokyo.paper.") || className.startsWith("org.spigotmc.");
+    }
+
+    /** Whether a value declared as this type can be something that lives in a region. */
+    private static boolean canBeBound(final Class<?> type) {
+        if (type.isPrimitive() || type.isArray()) {
+            return false;
+        }
+        for (final Class<?> bound : BOUND) {
+            if (bound.isAssignableFrom(type) || type.isAssignableFrom(bound)) {
+                return true;
+            }
+        }
+        // supertypes like Nameable or CommandSender that only some implementations tie to a place
+        for (final EntityType entity : EntityType.values()) {
+            final Class<?> implementation = entity.getEntityClass();
+            if (implementation != null && type.isAssignableFrom(implementation)) {
+                return true;
+            }
+        }
+        for (final Class<?> state : new Class<?>[] {org.bukkit.block.Chest.class, org.bukkit.block.Dispenser.class, org.bukkit.block.Sign.class, org.bukkit.block.CommandBlock.class}) {
+            if (type.isAssignableFrom(state)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Step ifBound(final int index) {
+        return args -> {
+            if (index >= args.length) {
+                return MISS;
+            }
+            final Object target = switch (args[index]) {
+                case EntityEquipment equipment -> equipment.getHolder();
+                case Pathfinder pathfinder -> pathfinder.getEntity();
+                case PlayerGameConnection connection -> connection.getPlayer();
+                case null, default -> args[index];
+            };
+            return target instanceof Entity || target instanceof Block || target instanceof BlockState || target instanceof Chunk
+                || target instanceof Location || target instanceof Inventory || target instanceof InventoryView || target instanceof DoubleChest
+                ? MainThread.enter(target) : MISS;
+        };
+    }
+
+    private static Step[] plan(final Class<?> owner, final String name, final Class<?>[] params, final boolean isStatic) {
+        // identity methods are pure; isOwnedByCurrentRegion asks about the current region, so it must not move
+        if (name.equals("equals") || name.equals("hashCode") || name.equals("getClass") || name.equals("isOwnedByCurrentRegion")
+            || Location.class.isAssignableFrom(owner) && PURE_LOCATION.contains(name)) {
+            return NO_STEPS;
+        }
+        final List<Step> steps = new ArrayList<>();
+        final int first = isStatic ? 0 : 1;
+        if (!isStatic && canBeBound(owner)) {
+            steps.add(ifBound(0));
+        }
+        // these only store values, whatever is passed to them
+        final String type = owner.getName();
+        if (org.bukkit.event.Event.class.isAssignableFrom(owner) || org.bukkit.inventory.ItemStack.class.isAssignableFrom(owner)
+            || type.startsWith("org.bukkit.configuration.") || type.startsWith("org.bukkit.util.") || type.startsWith("org.bukkit.inventory.meta.")) {
+            return steps.toArray(NO_STEPS);
+        }
+
+        final boolean accessor = !isStatic && RegionAccessor.class.isAssignableFrom(owner);
+        final int world = accessor ? 0 : Arrays.asList(params).indexOf(World.class) < 0 ? -1 : first + Arrays.asList(params).indexOf(World.class);
+        for (int i = 0; i < params.length; i++) {
+            if (canBeBound(params[i])) {
+                steps.add(ifBound(first + i));
+            }
+            if (world >= 0 && Position.class.isAssignableFrom(params[i]) && params[i] != Location.class) {
+                final int index = first + i;
+                steps.add(args -> index < args.length && args[world] instanceof World w && args[index] instanceof Position at
+                    ? MainThread.enter(w, at.blockX(), at.blockZ()) : MISS);
+            }
+        }
+        if (accessor) {
+            position(steps, name, params);
+        }
+        if (world >= 0 && !PURE_WORLD.contains(name)) {
+            steps.add(args -> world < args.length && args[world] instanceof World w ? MainThread.enter(w) : MISS);
+        }
+        return steps.toArray(NO_STEPS);
+    }
+
+    /** Block or chunk coordinates of a World method. The receiver is args[0]. */
+    private static void position(final List<Step> steps, final String name, final Class<?>[] params) {
+        final boolean chunk = name.contains("Chunk") || name.equals("getStructures");
+        if (params.length >= 2 && params[0] == int.class && params[1] == int.class) {
+            // (x, z) or (x, y, z); chunk methods never have a y
+            final int z = !chunk && params.length >= 3 && params[2] == int.class ? 3 : 2;
+            final int shift = chunk ? 4 : 0;
+            steps.add(args -> z < args.length && args[0] instanceof World world && args[1] instanceof Number x && args[z] instanceof Number zed
+                ? MainThread.enter(world, x.intValue() << shift, zed.intValue() << shift) : MISS);
+        } else if (params.length >= 1 && params[0] == long.class && (name.contains("Chunk") || name.endsWith("AtKey"))) {
+            steps.add(args -> {
+                if (args.length < 2 || !(args[0] instanceof World world && args[1] instanceof Long key)) {
+                    return MISS;
+                }
+                // see Chunk#getChunkKey and Block#getBlockKey
+                return chunk ? MainThread.enter(world, (int) (long) key << 4, (int) (key >> 32) << 4)
+                    : MainThread.enter(world, (int) (key << 37 >> 37), (int) (key << 10 >> 37));
+            });
+        } else {
+            for (int i = 0; i + 2 < params.length; i++) {
+                if (params[i] == double.class && params[i + 1] == double.class && params[i + 2] == double.class) {
+                    final int x = i + 1;
+                    steps.add(args -> x + 2 < args.length && args[0] instanceof World world && args[x] instanceof Number at && args[x + 2] instanceof Number zed
+                        ? MainThread.enter(world, (int) Math.floor(at.doubleValue()), (int) Math.floor(zed.doubleValue())) : MISS);
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Method.invoke as called by a plugin. */
+    private static Object reflect(final MethodHandle invoke, final Method method, final Object receiver, final Object[] args) throws Throwable {
+        if (method == null || !isApi(method.getDeclaringClass().getName())) {
+            return (Object) invoke.invokeExact(method, receiver, args);
+        }
+        final boolean isStatic = Modifier.isStatic(method.getModifiers());
+        final Step[] plan = REFLECTED.computeIfAbsent(method, m -> plan(m.getDeclaringClass(), m.getName(), m.getParameterTypes(), isStatic));
+        Object[] all = args == null ? new Object[0] : args;
+        if (!isStatic) {
+            final Object[] withReceiver = new Object[all.length + 1];
+            withReceiver[0] = receiver;
+            System.arraycopy(all, 0, withReceiver, 1, all.length);
+            all = withReceiver;
+        }
+        final Object previous = enter(plan, all);
+        try {
+            return (Object) invoke.invokeExact(method, receiver, args);
+        } finally {
+            MainThread.exit(previous);
+        }
+    }
+
+    /** Lookup.findVirtual and findStatic as called by a plugin. */
+    private static MethodHandle found(final MethodHandle handle, final MethodHandles.Lookup lookup, final Class<?> owner, final String name, final MethodType type) {
+        return wrap(handle, owner, name, type.parameterArray(), Modifier.isStatic(lookup.revealDirect(handle).getModifiers()));
+    }
+
+    private static MethodHandle unreflected(final MethodHandle handle, final MethodHandles.Lookup lookup, final Method method) {
+        return wrap(handle, method.getDeclaringClass(), method.getName(), method.getParameterTypes(), Modifier.isStatic(method.getModifiers()));
+    }
+
+    private static MethodHandle wrap(final MethodHandle handle, final Class<?> owner, final String name, final Class<?>[] params, final boolean isStatic) {
+        if (!isApi(owner.getName())) {
+            return handle;
+        }
+        final Step[] plan = plan(owner, name, params, isStatic);
+        if (plan.length == 0) {
+            return handle;
+        }
+        final MethodHandle guarded = guard(handle.asFixedArity(), plan);
+        return handle.isVarargsCollector() ? guarded.asVarargsCollector(handle.type().parameterType(handle.type().parameterCount() - 1)) : guarded;
+    }
+
+    private static final java.util.Set<String> PAPER_HAS_TOO = java.util.Set.of(
+        "io.papermc.paper.threadedregions.RegionizedServerInitEvent",
+        "io.papermc.paper.threadedregions.EntityScheduler",
+        "io.papermc.paper.threadedregions.TickRegions"
+    );
+
+    /**
+     * A plugin that does not claim Folia support runs like on Paper here, so it must not take its Folia path, which often switches features
+     * off. Classes that Paper has too stay visible.
+     */
+    private static boolean isFoliaOnly(final @Nullable String className) {
+        return className != null
+            && (className.startsWith("io.papermc.paper.threadedregions.") && !className.startsWith("io.papermc.paper.threadedregions.scheduler.")
+                && !PAPER_HAS_TOO.contains(className.indexOf('$') < 0 ? className : className.substring(0, className.indexOf('$')))
+            || className.startsWith("io.canvasmc.canvas."));
+    }
+
+    private static boolean isBrandCompatible(final io.papermc.paper.ServerBuildInfo info, final net.kyori.adventure.key.Key brand) {
+        return !brand.asString().equals("papermc:folia") && info.isBrandCompatible(brand);
+    }
+
+    /** Called by rewritten code in front of a class lookup. */
+    public static @Nullable String visible(final @Nullable String className) throws ClassNotFoundException {
+        if (isFoliaOnly(className)) {
+            throw new ClassNotFoundException(className);
+        }
+        return className;
+    }
+
+    /** Called by rewritten code instead of {@link Class#forName(String, boolean, ClassLoader)}. */
+    public static Class<?> forName(final String className, final boolean initialize, final @Nullable ClassLoader loader) throws ClassNotFoundException {
+        return Class.forName(visible(className), initialize, loader);
+    }
+}

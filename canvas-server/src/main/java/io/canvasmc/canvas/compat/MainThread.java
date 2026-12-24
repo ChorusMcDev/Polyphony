@@ -1,0 +1,416 @@
+package io.canvasmc.canvas.compat;
+
+import ca.spottedleaf.concurrentutil.scheduler.SchedulableTick;
+import ca.spottedleaf.moonrise.common.util.TickThread;
+import ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager;
+import ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicketType;
+import io.papermc.paper.threadedregions.RegionShutdownThread;
+import io.papermc.paper.threadedregions.RegionizedServer;
+import io.papermc.paper.threadedregions.RegionizedWorldData;
+import io.papermc.paper.threadedregions.ThreadedRegionizer.ThreadedRegion;
+import io.papermc.paper.threadedregions.TickRegionScheduler;
+import io.papermc.paper.threadedregions.TickRegionScheduler.TickThreadRunner;
+import io.papermc.paper.threadedregions.TickRegions.TickRegionData;
+import io.papermc.paper.threadedregions.TickRegions.TickRegionSectionData;
+import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.phys.AABB;
+import org.bukkit.Location;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.block.CraftBlock;
+import org.bukkit.craftbukkit.entity.CraftEntity;
+import org.bukkit.plugin.Plugin;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The single main thread that legacy plugins expect.
+ *
+ * <p>Whichever thread is inside {@link #run} is the main thread: every region is paused at a safe point, so it may touch anything.
+ * What it touches decides which region's data it works on, see {@link #enter}.
+ *
+ * <p>{@link TickGate} decides when that is possible.
+ */
+public final class MainThread {
+
+    private record Context(@Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> region, @Nullable SchedulableTick task) {}
+
+    private record Ticket(ServerLevel world, int chunkX, int chunkZ, Long id) {}
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("Compatibility");
+    /** Apart, because plugin code can ask {@link #isCurrent} before the registries exist. */
+    private static final class Tickets {
+        private static final TicketType<Long> KEEP_REGION = ChunkSystemTicketType.create("compat_keep_region", Long::compareTo);
+    }
+
+    private static volatile @Nullable Thread owner;
+
+    // Everything below belongs to the owner.
+    private static int depth;
+    private static long ticketIds;
+    /** Regions taken out of scheduling until the outermost run ends. A region that is held cannot be merged away or split under us. */
+    private static final List<ThreadedRegion<TickRegionData, TickRegionSectionData>> HELD = new ArrayList<>();
+    private static final List<Ticket> TICKETS = new ArrayList<>();
+    /** The current region of an owner that has no field for it: the startup thread. */
+    private static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> otherThreadRegion;
+
+    private MainThread() {}
+
+    /** Whether this plugin was not written for region threading, so its code needs {@link #run}. */
+    public static boolean isLegacy(final @Nullable Plugin plugin) {
+        return plugin != null && LegacyPlugins.isLegacy(plugin.getPluginMeta());
+    }
+
+    /** Whether any loaded plugin is legacy. */
+    public static boolean isActive() {
+        return LegacyPlugins.any();
+    }
+
+    /** Whether the current thread is the main thread right now. Such a thread passes every thread check. */
+    public static boolean isCurrent() {
+        return owner == Thread.currentThread();
+    }
+
+    static @Nullable Thread owner() {
+        return owner;
+    }
+
+    // ---- region ticks
+
+    public static void beginTick() {
+        TickGate.beginTick();
+        ((TickThreadRunner) Thread.currentThread()).compatInTick = true;
+    }
+
+    public static void endTick() {
+        ((TickThreadRunner) Thread.currentThread()).compatInTick = false;
+        TickGate.endTick();
+    }
+
+    /** Called by region ticks between two entities or block entities, so legacy code does not wait for a whole tick. */
+    public static void safePoint() {
+        if (!isCurrent()) {
+            TickGate.safePoint();
+        }
+    }
+
+    // ---- legacy code
+
+    /** Pauses all regions and runs the task as the main thread. Reentrant. Callable from region, global and other server threads. */
+    public static void run(final Runnable task) {
+        call(() -> {
+            task.run();
+            return null;
+        });
+    }
+
+    public static <T> T call(final Supplier<T> task) {
+        if (isCurrent()) {
+            final Context before = context();
+            depth++;
+            try {
+                return task.get();
+            } finally {
+                depth--;
+                restore(before);
+            }
+        }
+
+        final boolean entered = TickGate.enter();
+        owner = Thread.currentThread();
+        depth = 1;
+        final Context before = context();
+        try {
+            return task.get();
+        } finally {
+            try {
+                restore(before);
+                release();
+            } finally {
+                depth = 0;
+                owner = null;
+                if (entered) {
+                    TickGate.leave();
+                }
+            }
+        }
+    }
+
+    // ---- the server as an executor
+
+    /** Runs the task now if this is the main thread, otherwise with the next global tick. */
+    public static void execute(final Runnable task) {
+        if (isCurrent()) {
+            task.run();
+        } else {
+            RegionizedServer.getInstance().addTask(() -> run(task));
+        }
+    }
+
+    public static <T> java.util.concurrent.CompletableFuture<T> submit(final Supplier<T> task) {
+        return isCurrent()
+            ? java.util.concurrent.CompletableFuture.completedFuture(task.get())
+            : java.util.concurrent.CompletableFuture.supplyAsync(task, MainThread::execute);
+    }
+
+    /** Runs the task as the main thread and waits for its result. A tick thread becomes the main thread itself, waiting for another one could hang. */
+    public static <T> T await(final Supplier<T> task) {
+        return Thread.currentThread() instanceof TickThread ? call(task) : submit(task).join();
+    }
+
+    /**
+     * Whether a region tick is about to reach out of its region, for example for an entity that a plugin made very fast. Folia calls that an
+     * error, on Paper it is normal. With legacy plugins around, the caller does it inside {@link #call} instead.
+     */
+    public static boolean reachesOut(final ServerLevel level, final AABB box) {
+        return canPause() && !TickThread.isTickThreadFor(level, box);
+    }
+
+    public static boolean reachesOut(final ServerLevel level, final int chunkX, final int chunkZ) {
+        return canPause() && !TickThread.isTickThreadFor(level, chunkX, chunkZ);
+    }
+
+    private static boolean canPause() {
+        return Thread.currentThread() instanceof TickThreadRunner runner && runner.compatInTick && !isCurrent() && isActive();
+    }
+
+    // ---- switching regions
+
+    /**
+     * Switches the main thread to the region owning {@code target}, creating the region if nothing is loaded there. Always pair with
+     * {@link #exit} in a finally block. Does nothing and returns null if the current thread is not the main thread.
+     *
+     * @param target a Bukkit or NMS entity, block, block state, chunk, location, inventory holder or world. Null means the global region.
+     * @return what {@link #exit} needs to switch back
+     */
+    public static @Nullable Object enter(final @Nullable Object target) {
+        if (!isCurrent()) {
+            return null;
+        }
+        return switch (target) {
+            case null -> enterGlobal();
+            case CraftEntity entity -> enterEntity(entity.getHandleRaw());
+            case net.minecraft.world.entity.Entity entity -> enterEntity(entity);
+            case CraftBlock block -> block.getLevel() instanceof ServerLevel level ? enterBlock(level, block.getPosition()) : null;
+            case ServerLevel level -> enterWorld(level);
+            case Location location -> location.isWorldLoaded() && location.getWorld() != null ? enter(location.getWorld(), location.getBlockX(), location.getBlockZ()) : null;
+            // Written by a plugin: asking it for its place would run plugin code, and whatever it calls switches by itself
+            case Object own when own.getClass().getClassLoader() instanceof ConfiguredPluginClassLoader -> null;
+            case org.bukkit.block.Block block -> enter(block.getWorld(), block.getX(), block.getZ());
+            case org.bukkit.block.BlockState state -> state.isPlaced() ? enter(state.getWorld(), state.getX(), state.getZ()) : null;
+            case org.bukkit.Chunk chunk -> enterChunk(level(chunk.getWorld()), chunk.getX(), chunk.getZ());
+            case org.bukkit.World world -> enterWorld(level(world));
+            case BlockEntity entity -> entity.getLevel() instanceof ServerLevel level ? enterBlock(level, entity.getBlockPos()) : null;
+            case ChunkAccess chunk -> chunk instanceof net.minecraft.world.level.chunk.LevelChunk full && full.getLevel() instanceof ServerLevel level ? enterChunk(level, chunk.getPos().x(), chunk.getPos().z()) : null;
+            case org.bukkit.inventory.InventoryView view -> enter(view.getPlayer());
+            case org.bukkit.inventory.Inventory inventory -> {
+                final Location location = inventory.getLocation();
+                yield location == null ? null : enter(location);
+            }
+            case org.bukkit.block.DoubleChest chest -> enter(chest.getLocation());
+            default -> null; // not tied to a place
+        };
+    }
+
+    /** {@link #enter} for a position in a Bukkit world. */
+    public static @Nullable Object enter(final org.bukkit.World world, final int blockX, final int blockZ) {
+        return isCurrent() ? enterChunk(level(world), blockX >> 4, blockZ >> 4) : null;
+    }
+
+    /** Remembers the current region, for code that switches on the way without switching back. */
+    public static @Nullable Object mark() {
+        return isCurrent() ? context() : null;
+    }
+
+    public static void exit(final @Nullable Object previous) {
+        if (previous != null) {
+            restore((Context) previous);
+        }
+    }
+
+    private static @Nullable ServerLevel level(final org.bukkit.World world) {
+        return world instanceof CraftWorld craft ? craft.getHandle() : null;
+    }
+
+    private static @Nullable Object enterBlock(final ServerLevel level, final BlockPos pos) {
+        return enterChunk(level, pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    private static @Nullable Object enterEntity(final net.minecraft.world.entity.Entity entity) {
+        if (!(entity.level() instanceof ServerLevel level)) {
+            return null;
+        }
+        final RegionizedWorldData current = TickRegionScheduler.getCurrentRegionizedWorldData();
+        if (current != null && current.world == level && current.hasEntity(entity)) {
+            return null;
+        }
+        return enterChunk(level, entity.chunkPosition().x(), entity.chunkPosition().z());
+    }
+
+    /** World-wide calls work from any region of that world, so stay if possible. */
+    private static @Nullable Object enterWorld(final @Nullable ServerLevel level) {
+        final ThreadedRegion<TickRegionData, TickRegionSectionData> current = TickRegionScheduler.getCurrentRegion();
+        if (level == null || current != null && current.regioniser.world == level) {
+            return null;
+        }
+        final ThreadedRegion<TickRegionData, TickRegionSectionData> any = anyRegion(level);
+        if (any != null) {
+            return enterRegion(any);
+        }
+        final BlockPos spawn = level.getRespawnData().pos();
+        return enterBlock(level, level.getRespawnData().dimension() == level.dimension() ? spawn : BlockPos.ZERO);
+    }
+
+    private static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> anyRegion(final ServerLevel level) {
+        for (final var region : HELD) {
+            if (region.regioniser.world == level && !region.isDead()) {
+                return region;
+            }
+        }
+        final List<ThreadedRegion<TickRegionData, TickRegionSectionData>> regions = new ArrayList<>(1);
+        level.regioniser.computeForAllRegionsUnsynchronised(region -> {
+            if (regions.isEmpty()) {
+                regions.add(region);
+            }
+        });
+        return regions.isEmpty() ? null : regions.getFirst();
+    }
+
+    /** Switches to a chunk of a world. For server code that already works with chunk positions. */
+    public static @Nullable Object enterChunk(final @Nullable ServerLevel level, final int chunkX, final int chunkZ) {
+        if (level == null || !isCurrent()) {
+            return null;
+        }
+        ThreadedRegion<TickRegionData, TickRegionSectionData> region = level.regioniser.getRegionAtUnsynchronised(chunkX, chunkZ);
+        if (region == null) {
+            // A ticket without a load level creates the chunk holder, and with it the region, but loads nothing.
+            final Ticket ticket = new Ticket(level, chunkX, chunkZ, ++ticketIds);
+            final ChunkHolderManager chunks = level.moonrise$getChunkTaskScheduler().chunkHolderManager;
+            chunks.addTicketAtLevel(Tickets.KEEP_REGION, chunkX, chunkZ, ChunkHolderManager.MAX_TICKET_LEVEL, ticket.id);
+            chunks.processTicketUpdates(chunkX, chunkZ);
+            TICKETS.add(ticket);
+            region = level.regioniser.getRegionAtUnsynchronised(chunkX, chunkZ);
+            if (region == null) {
+                throw new IllegalStateException("Could not create a region at chunk " + chunkX + ", " + chunkZ + " in " + level.dimension());
+            }
+        }
+        return enterRegion(region);
+    }
+
+    private static @Nullable Object enterRegion(final ThreadedRegion<TickRegionData, TickRegionSectionData> region) {
+        if (region == TickRegionScheduler.getCurrentRegion()) {
+            return null;
+        }
+        final Context before = context();
+        // False if a paused tick has it, or if it waits to be merged into a region that is held. Both keep it alive just as well.
+        if (region.tryMarkTicking(() -> false)) {
+            HELD.add(region);
+        }
+        set(region, region.getData().getRegionSchedulingHandle());
+        return before;
+    }
+
+    private static @Nullable Object enterGlobal() {
+        if (TickRegionScheduler.getCurrentRegion() == null) {
+            return null;
+        }
+        final Context before = context();
+        set(null, RegionizedServer.getGlobalTickData());
+        return before;
+    }
+
+    private static Context context() {
+        return new Context(TickRegionScheduler.getCurrentRegion(), TickRegionScheduler.getCurrentTickingTask());
+    }
+
+    private static void restore(final Context context) {
+        set(context.region, context.task);
+    }
+
+    private static void set(final @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> region, final @Nullable SchedulableTick task) {
+        switch (Thread.currentThread()) {
+            case TickThreadRunner runner -> {
+                runner.currentTickingRegion = region;
+                runner.currentTickingWorldRegionizedData = region == null ? null : region.regioniser.world.worldRegionData.get();
+                runner.currentTickingTask = task;
+            }
+            case RegionShutdownThread shutdown -> shutdown.shuttingDown = region;
+            default -> otherThreadRegion = region;
+        }
+    }
+
+    /** Gives every region back to the scheduler. Merges and splits that were put off happen here. */
+    private static void release() {
+        for (final Ticket ticket : TICKETS) {
+            guarded(() -> ticket.world.moonrise$getChunkTaskScheduler().chunkHolderManager.removeTicketAtLevel(Tickets.KEEP_REGION, ticket.chunkX, ticket.chunkZ, ChunkHolderManager.MAX_TICKET_LEVEL, ticket.id));
+        }
+        TICKETS.clear();
+        for (final var region : HELD) {
+            guarded(region::markNotTicking);
+        }
+        HELD.clear();
+    }
+
+    /** One region that cannot be given back, for example in a world that was just unloaded, must not keep the others from ticking. */
+    private static void guarded(final Runnable step) {
+        try {
+            step.run();
+        } catch (final Throwable thrown) {
+            LOGGER.error("Could not give a region back to the scheduler", thrown);
+        }
+    }
+
+    // ---- for the server's own lookups
+
+    /** The current region if the main thread is not a region thread. */
+    public static @Nullable ThreadedRegion<TickRegionData, TickRegionSectionData> otherThreadRegion() {
+        return isCurrent() ? otherThreadRegion : null;
+    }
+
+    /** Region data of this world for main thread code that is in another world or in none. */
+    public static @Nullable RegionizedWorldData anyWorldData(final ServerLevel level) {
+        if (!isCurrent()) {
+            return null;
+        }
+        final Object before = enterWorld(level);
+        try {
+            return TickRegionScheduler.getCurrentRegionizedWorldData();
+        } finally {
+            exit(before);
+        }
+    }
+
+    /**
+     * Runs one waiting chunk task of any region in this world. While the main thread waits for a chunk nobody else runs these, and
+     * loading a chunk can depend on chunks of a neighbouring region.
+     */
+    public static boolean runChunkTask(final ServerLevel level) {
+        if (level.taskQueueRegionData.executeGlobalChunkTask()) {
+            return true;
+        }
+        final List<ThreadedRegion<TickRegionData, TickRegionSectionData>> regions = new ArrayList<>();
+        level.regioniser.computeForAllRegionsUnsynchronised(regions::add);
+        for (final var region : regions) {
+            if (region.isDead() || !region.getData().getTaskQueueData().hasTasks()) {
+                continue;
+            }
+            final Object before = enterRegion(region);
+            try {
+                if (region.getData().getTaskQueueData().executeChunkTask()) {
+                    return true;
+                }
+            } finally {
+                exit(before);
+            }
+        }
+        return false;
+    }
+}
