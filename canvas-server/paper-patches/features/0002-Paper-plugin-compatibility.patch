@@ -1154,7 +1154,7 @@ index 99c3d6c986e6d2c2fe0cdce020ab43a314d668a7..1e167ecff1a0a04bf35455487bce5b8a
 +    // Compat end
  }
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
-index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..3851a8273882c2d05b18b0eea4ff1204f902fd08 100644
+index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..c2c07eb1477b8c4083ef0344c5cc55e494a52f5f 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 @@ -241,6 +241,16 @@ public class CraftWorld extends CraftRegionAccessor implements World {
@@ -1210,6 +1210,15 @@ index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..3851a8273882c2d05b18b0eea4ff1204
          // Canvas start - region threading
          this.world.regioniser.computeForAllRegionsUnsynchronised((region) -> {
              region.getData().canvas$saveAllTicket.propagate(
+@@ -1948,7 +1980,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+     @Override
+     public void sendGameEvent(Entity sourceEntity, org.bukkit.GameEvent gameEvent, Vector position) {
+         // Folia start - region threading
+-        if (sourceEntity != null && !Bukkit.isOwnedByCurrentRegion(sourceEntity)) {
++        if (sourceEntity != null && !Bukkit.isOwnedByCurrentRegion(sourceEntity) && !io.canvasmc.canvas.compat.MainThread.allowsFromBackground("Cannot send game event asynchronously")) { // Compat
+             throw new IllegalStateException("Cannot send game event asynchronously");
+         }
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.world, position.getX(), position.getZ(), "Cannot send game event asynchronously");
 @@ -2090,10 +2122,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      @Override
      public void getChunkAtAsync(int x, int z, boolean gen, boolean urgent, @NotNull Consumer<? super Chunk> cb) {
