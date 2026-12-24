@@ -38,13 +38,26 @@ public final class LegacyPlugins {
 
     /** Whether a callback object was written by a legacy plugin, for places that are not told which plugin gave it. */
     public static boolean isLegacyCode(final @Nullable Object callback) {
-        return callback != null
-            && callback.getClass().getClassLoader() instanceof ConfiguredPluginClassLoader loader
-            && isLegacy(loader.getConfiguration());
+        if (callback == null) {
+            return false;
+        }
+        // a plugin may load addons with class loaders of its own, below the one it has from us
+        for (ClassLoader loader = callback.getClass().getClassLoader(); loader != null; loader = loader.getParent()) {
+            if (loader instanceof ConfiguredPluginClassLoader plugin) {
+                return isLegacy(plugin.getConfiguration());
+            }
+            if (loader instanceof RewritingURLClassLoader) {
+                return enabled(); // only legacy plugins get one
+            }
+        }
+        return false;
     }
 
     public static void register(final Plugin plugin) {
         if (isLegacy(plugin.getPluginMeta())) {
+            if (PLUGINS.isEmpty()) {
+                CallSites.warmUp();
+            }
             PLUGINS.add(plugin);
         }
     }

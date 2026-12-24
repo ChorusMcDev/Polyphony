@@ -72,6 +72,8 @@ public final class CallSites {
     private static final MethodHandle METAFACTORY;
     private static final MethodHandle PROXY;
     private static final MethodHandle BRAND;
+    private static final MethodHandle DEFINE;
+    private static final MethodHandle REWRITE_DEFINED;
 
     static {
         try {
@@ -86,6 +88,8 @@ public final class CallSites {
             UNREFLECTED = own.findStatic(CallSites.class, "unreflected", MethodType.methodType(MethodHandle.class, MethodHandle.class, MethodHandles.Lookup.class, Method.class));
             METAFACTORY = own.findStatic(CallSites.class, "metafactory", MethodType.methodType(CallSite.class, MethodHandles.Lookup.class, String.class, MethodType.class, MethodType.class, MethodHandle.class, MethodType.class));
             PROXY = own.findStatic(CallSites.class, "proxy", MethodType.methodType(Object.class, Class.class, MethodHandle.class, MethodType.class, Object[].class));
+            DEFINE = own.findStatic(CallSites.class, "define", MethodType.methodType(Object.class, MethodHandle.class, Object[].class));
+            REWRITE_DEFINED = own.findStatic(CallSites.class, "rewriteDefined", MethodType.methodType(byte[].class, MethodHandles.Lookup.class, byte[].class));
             BRAND = own.findStatic(CallSites.class, "isBrandCompatible", MethodType.methodType(boolean.class, io.papermc.paper.ServerBuildInfo.class, net.kyori.adventure.key.Key.class));
         } catch (final ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
@@ -126,14 +130,93 @@ public final class CallSites {
         if (type == java.lang.invoke.LambdaMetafactory.class) {
             return METAFACTORY;
         }
-        if (type == MethodHandles.Lookup.class) {
+        if (type == MethodHandles.Lookup.class && !name.startsWith("define")) {
             final MethodHandle wrap = name.equals("unreflect") ? UNREFLECTED : FOUND;
             return MethodHandles.foldArguments(wrap, target);
+        }
+        if (name.equals("defineClass") && ClassLoader.class.isAssignableFrom(type)) {
+            return rewriteRange(target);
+        }
+        if (type == MethodHandles.Lookup.class && name.startsWith("define")) {
+            // (lookup, bytes, ...) -> target(lookup, rewriteDefined(lookup, bytes), ...)
+            return MethodHandles.permuteArguments(MethodHandles.collectArguments(target, 1, REWRITE_DEFINED),
+                target.type(), java.util.stream.IntStream.concat(java.util.stream.IntStream.of(0, 0), java.util.stream.IntStream.range(1, target.type().parameterCount())).toArray());
         }
         if (type == io.papermc.paper.ServerBuildInfo.class && name.equals("isBrandCompatible")) {
             return BRAND; // the other way to ask for Folia, see isFoliaOnly
         }
         return retrying(guard(target, plan(type, name, signature.parameterArray(), isStatic)), name);
+    }
+
+    /** {@code defineClass(loader, name, bytes, offset, length, ...)} with the rewritten bytes. */
+    private static MethodHandle rewriteRange(final MethodHandle target) {
+        final MethodType type = target.type();
+        return MethodHandles.insertArguments(DEFINE, 0, target).asCollector(Object[].class, type.parameterCount()).asType(type);
+    }
+
+    private static Object define(final MethodHandle target, final Object[] args) throws Throwable {
+        if (args[2] instanceof byte[] bytes && args[3] instanceof Integer from && args[4] instanceof Integer length
+            && from >= 0 && length >= 0 && from <= bytes.length - length) {
+            args[2] = CallRewriter.rewriteDefined(Arrays.copyOfRange(bytes, from, from + length), (ClassLoader) args[0]);
+            args[3] = 0;
+            args[4] = ((byte[]) args[2]).length;
+        }
+        return target.invokeWithArguments(args);
+    }
+
+    private static byte[] rewriteDefined(final MethodHandles.Lookup lookup, final byte[] bytes) {
+        return CallRewriter.rewriteDefined(bytes, lookup.lookupClass().getClassLoader());
+    }
+
+    // What a serializable method reference to the API says about itself. It really points to a stub, see CallRewriter.
+
+    public static int getImplMethodKind(final java.lang.invoke.SerializedLambda lambda) {
+        final String[] real = CallRewriter.decode(lambda.getImplMethodName());
+        return real == null ? lambda.getImplMethodKind() : Integer.parseInt(real[0]);
+    }
+
+    public static String getImplClass(final java.lang.invoke.SerializedLambda lambda) {
+        final String[] real = CallRewriter.decode(lambda.getImplMethodName());
+        return real == null ? lambda.getImplClass() : real[1];
+    }
+
+    public static String getImplMethodName(final java.lang.invoke.SerializedLambda lambda) {
+        final String[] real = CallRewriter.decode(lambda.getImplMethodName());
+        return real == null ? lambda.getImplMethodName() : real[2];
+    }
+
+    public static String getImplMethodSignature(final java.lang.invoke.SerializedLambda lambda) {
+        final String[] real = CallRewriter.decode(lambda.getImplMethodName());
+        return real == null ? lambda.getImplMethodSignature() : real[3];
+    }
+
+    /**
+     * The first call of every shape makes the JVM generate code, which can take 10 ms in the middle of a tick. So this links one method of
+     * each common shape beforehand.
+     */
+    static void warmUp() {
+        Thread.ofPlatform().daemon().name("Polyphony warm-up").priority(Thread.MIN_PRIORITY).start(() -> {
+            final Set<String> shapes = new java.util.HashSet<>();
+            for (final Class<?> api : new Class<?>[] {org.bukkit.entity.Player.class, World.class, Block.class, org.bukkit.block.Sign.class, Inventory.class,
+                InventoryView.class, Location.class, Chunk.class, org.bukkit.inventory.ItemStack.class, org.bukkit.scheduler.BukkitScheduler.class, org.bukkit.Server.class}) {
+                for (final Method method : api.getMethods()) {
+                    final boolean isStatic = Modifier.isStatic(method.getModifiers());
+                    MethodType type = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
+                    if (!isStatic) {
+                        type = type.insertParameterTypes(0, api);
+                    }
+                    final String owner = method.getDeclaringClass().getName();
+                    if (!isApi(owner) || !shapes.add(type.erase() + " " + (plan(api, method.getName(), method.getParameterTypes(), isStatic).length == 0))) {
+                        continue;
+                    }
+                    try {
+                        link(MethodHandles.lookup(), method.getName(), type.erase(), isStatic, owner, Type.getMethodDescriptor(method)).asType(type.erase());
+                    } catch (final Throwable e) {
+                        // the plugin that really calls it will see the same
+                    }
+                }
+            }
+        });
     }
 
     /** The way the JVM names a missing method. */

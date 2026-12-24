@@ -51,7 +51,9 @@ public final class MainThread {
         private static final TicketType<Long> KEEP_REGION = ChunkSystemTicketType.create("compat_keep_region", Long::compareTo);
     }
 
-    private static final long BLOCKED_AFTER_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1);
+    /** How long a background thread waits at first before it looks again whether the main thread waits for it, and at most. */
+    private static final long LOOK_AGAIN_NANOS = java.util.concurrent.TimeUnit.MICROSECONDS.toNanos(50);
+    private static final long LOOK_AGAIN_MAX_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(16);
 
     private static volatile @Nullable Thread owner;
     /** The main thread while it waits in plugin code and a background thread has its role. */
@@ -156,6 +158,20 @@ public final class MainThread {
     }
 
     /** @param source what the pause is for, a name or an object of the class that asks for it. Only used by {@link PauseStats}. */
+    /** {@link #run} for something that takes a lock which plugin code may hold too. A background thread also has to become the main thread first. */
+    public static void runLocked(final Object source, final Runnable task) {
+        if (!isActive() || isOwner()) {
+            task.run();
+        } else if (Thread.currentThread() instanceof TickThread) {
+            run(source, task);
+        } else {
+            callFromBackground(() -> {
+                task.run();
+                return null;
+            });
+        }
+    }
+
     public static void run(final Object source, final Runnable task) {
         call(source, () -> {
             task.run();
@@ -290,9 +306,10 @@ public final class MainThread {
             return task.get();
         }
         final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
-        long wait = BLOCKED_AFTER_NANOS;
+        // Without a wait at first: a plugin whose main thread waits for this one may make thousands of calls here.
+        long wait = 0L;
         while (!TickGate.tryEnter(wait)) {
-            wait = Math.min(wait * 2, 16 * BLOCKED_AFTER_NANOS);
+            wait = Math.min(Math.max(wait * 2, LOOK_AGAIN_NANOS), LOOK_AGAIN_MAX_NANOS);
             final Thread main = owner;
             if (main != null && waitsInPlugin(main) && LENDING.tryLock()) {
                 try {

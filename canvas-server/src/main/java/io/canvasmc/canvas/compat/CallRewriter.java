@@ -1,10 +1,13 @@
 package io.canvasmc.canvas.compat;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -28,6 +31,26 @@ public final class CallRewriter {
     private static final String INTERNALS = "io/canvasmc/canvas/compat/Internals";
     private static final Handle BOOTSTRAP = new Handle(Opcodes.H_INVOKESTATIC, "io/canvasmc/canvas/compat/CallSites", "bootstrap",
         "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;ILjava/lang/String;Ljava/lang/String;)Ljava/lang/invoke/CallSite;", false);
+
+    private static final String URL_LOADER = "java/net/URLClassLoader";
+    private static final String OUR_URL_LOADER = "io/canvasmc/canvas/compat/RewritingURLClassLoader";
+    private static final String SERIALIZED = "java/lang/invoke/SerializedLambda";
+
+    /** Whether classes of a loader with this parent can call what the rewritten code needs. One that hides the server cannot use the API either. */
+    static boolean canCallUs(final @Nullable ClassLoader loader) {
+        try {
+            return Class.forName(CallSites.class.getName(), false, loader) == CallSites.class;
+        } catch (final ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+
+    /** For classes that a plugin defines itself, from any of its class loaders. */
+    static byte[] rewriteDefined(final byte[] bytes, final @Nullable ClassLoader loader) {
+        // classes older than Java 7 would need a second class next to them
+        return bytes.length < 8 || ((bytes[6] & 0xFF) << 8 | bytes[7] & 0xFF) < Opcodes.V1_7 || !canCallUs(loader) ? bytes
+            : rewrite(bytes, (_, _) -> { throw new IllegalStateException("Class is too large"); });
+    }
 
     private record Call(boolean isStatic, String owner, String name, String desc) {
         /** The descriptor of a static method doing this call: receiver first. */
@@ -72,10 +95,33 @@ public final class CallRewriter {
 
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
+            public void visit(final int version, final int access, final String name, final String signature, final String superName, final String[] interfaces) {
+                changed[0] |= URL_LOADER.equals(superName);
+                super.visit(version, access, name, signature, URL_LOADER.equals(superName) ? OUR_URL_LOADER : superName, interfaces);
+            }
+
+            @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc, final String signature, final String[] exceptions) {
                 return new MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, desc, signature, exceptions)) {
                     @Override
                     public void visitMethodInsn(final int opcode, final String owner, final String method, final String methodDesc, final boolean itf) {
+                        if (owner.equals(URL_LOADER) && (opcode == Opcodes.INVOKESPECIAL || opcode == Opcodes.INVOKESTATIC && method.equals("newInstance"))) {
+                            // new URLClassLoader(...), and super.method(...) in a subclass
+                            changed[0] = true;
+                            super.visitMethodInsn(opcode, OUR_URL_LOADER, method, methodDesc, itf);
+                            return;
+                        }
+                        if (owner.equals(SERIALIZED) && method.startsWith("getImpl")) {
+                            changed[0] = true;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, CALL_SITES, method, "(L" + SERIALIZED + ";" + methodDesc.substring(1), false);
+                            return;
+                        }
+                        if (!useCompanion && definesClass(method, methodDesc) && opcode != Opcodes.INVOKESTATIC) {
+                            changed[0] = true;
+                            // through this class, which may call the protected method of its superclass
+                            emit(this.mv, new Call(false, opcode == Opcodes.INVOKESPECIAL ? self : owner, method, methodDesc));
+                            return;
+                        }
                         if (owner.equals("java/lang/Thread")) {
                             if (method.equals("currentThread")) {
                                 changed[0] = true;
@@ -113,6 +159,32 @@ public final class CallRewriter {
                     }
 
                     @Override
+                    public void visitTypeInsn(final int opcode, final String type) {
+                        final boolean loader = opcode == Opcodes.NEW && type.equals(URL_LOADER);
+                        changed[0] |= loader;
+                        super.visitTypeInsn(opcode, loader ? OUR_URL_LOADER : type);
+                    }
+
+                    @Override
+                    public void visitLdcInsn(final Object value) {
+                        super.visitLdcInsn(canStubRefs && value instanceof Handle handle && isRewritten(handle) ? this.reference(handle, null, false) : value);
+                    }
+
+                    /** A method of this class that makes the call, as there is no call instruction to replace. */
+                    private Handle reference(final Handle handle, final @Nullable String indyDesc, final boolean serializable) {
+                        final Call call = new Call(handle.getTag() == Opcodes.H_INVOKESTATIC, handle.getOwner(), handle.getName(), handle.getDesc());
+                        final String stub = REFERENCE + refs.size() + (serializable ? "$" + encode(handle) : "");
+                        // LambdaMetafactory wants the captured values of a static method to match exactly
+                        final Type[] params = Type.getArgumentTypes(call.flat());
+                        final Type[] captured = indyDesc == null ? new Type[0] : Type.getArgumentTypes(indyDesc);
+                        System.arraycopy(captured, 0, params, 0, captured.length);
+                        final String desc = Type.getMethodDescriptor(Type.getReturnType(call.desc), params);
+                        refs.add(new Stub(stub, desc, call));
+                        changed[0] = true;
+                        return new Handle(Opcodes.H_INVOKESTATIC, self, stub, desc, isInterface);
+                    }
+
+                    @Override
                     public void visitFieldInsn(final int opcode, final String owner, final String field, final String fieldDesc) {
                         if (!Internals.isMovedField(owner, field, fieldDesc)) {
                             super.visitFieldInsn(opcode, owner, field, fieldDesc);
@@ -129,17 +201,8 @@ public final class CallRewriter {
                         if (canStubRefs && bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory")) {
                             // a method reference such as Player::teleport has no call instruction to replace, so give it one
                             for (int i = 0; i < args.length; i++) {
-                                if (args[i] instanceof Handle handle && isCall(handle.getTag()) && shouldRewrite(handle.getOwner(), handle.getName())) {
-                                    final Call call = new Call(handle.getTag() == Opcodes.H_INVOKESTATIC, handle.getOwner(), handle.getName(), handle.getDesc());
-                                    final String stub = "canvas$ref$" + refs.size();
-                                    // LambdaMetafactory wants the captured values of a static method to match exactly
-                                    final Type[] params = Type.getArgumentTypes(call.flat());
-                                    final Type[] captured = Type.getArgumentTypes(indyDesc);
-                                    System.arraycopy(captured, 0, params, 0, captured.length);
-                                    final String desc = Type.getMethodDescriptor(Type.getReturnType(call.desc), params);
-                                    refs.add(new Stub(stub, desc, call));
-                                    args[i] = new Handle(Opcodes.H_INVOKESTATIC, self, stub, desc, isInterface);
-                                    changed[0] = true;
+                                if (args[i] instanceof Handle handle && isRewritten(handle)) {
+                                    args[i] = this.reference(handle, indyDesc, bsm.getName().equals("altMetafactory"));
                                 }
                             }
                         }
@@ -172,6 +235,30 @@ public final class CallRewriter {
             define.accept((self + SUFFIX).replace('/', '.'), companion.toByteArray());
         }
         return result;
+    }
+
+    private static final String REFERENCE = "canvas$ref$";
+
+    /** Puts what a method reference really is into the name of its stub, so that {@link java.lang.invoke.SerializedLambda} can still tell. */
+    private static String encode(final Handle handle) {
+        final String text = handle.getTag() + " " + handle.getOwner() + " " + handle.getName() + " " + handle.getDesc();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** @return tag, owner, name and descriptor, or null if the method is not such a stub */
+    static String @Nullable [] decode(final String method) {
+        final int start = method.startsWith(REFERENCE) ? method.indexOf('$', REFERENCE.length()) : -1;
+        return start < 0 ? null : new String(Base64.getUrlDecoder().decode(method.substring(start + 1)), StandardCharsets.UTF_8).split(" ");
+    }
+
+    private static boolean isRewritten(final Handle handle) {
+        return isCall(handle.getTag()) && shouldRewrite(handle.getOwner(), handle.getName());
+    }
+
+    /** ClassLoader.defineClass with an array, and the two methods of Lookup. */
+    private static boolean definesClass(final String name, final String desc) {
+        return name.equals("defineClass") && (desc.startsWith("(Ljava/lang/String;[BII") || desc.equals("([B)Ljava/lang/Class;"))
+            || name.equals("defineHiddenClass") && desc.startsWith("([BZ");
     }
 
     private static boolean isCall(final int tag) {

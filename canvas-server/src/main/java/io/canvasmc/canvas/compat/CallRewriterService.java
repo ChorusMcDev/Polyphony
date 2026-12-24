@@ -1,7 +1,6 @@
 package io.canvasmc.canvas.compat;
 
 import io.papermc.paper.plugin.configuration.PluginMeta;
-import io.papermc.paper.plugin.entrypoint.classloader.BytecodeModifyingURLClassLoader;
 import io.papermc.paper.plugin.provider.classloader.PluginCallRewriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -21,7 +20,7 @@ public final class CallRewriterService implements PluginCallRewriter {
         if (loader == null || !LegacyPlugins.isLegacy(meta)) {
             return loader;
         }
-        final URLClassLoader rewriting = new BytecodeModifyingURLClassLoader(loader.getURLs(), loader.getParent(), CallRewriter::rewrite);
+        final URLClassLoader rewriting = new RewritingURLClassLoader(loader.getURLs(), loader.getParent());
         try {
             loader.close(); // nothing was loaded from it yet
         } catch (final IOException e) {

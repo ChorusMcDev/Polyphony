@@ -436,10 +436,18 @@ index 113b858e507326a6ebbc4d9b1658fed3cd16b86c..d9176ccff1e8c566c5893c7873abea0c
          }
          // Canvas end - region threading
 diff --git a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
-index f7e2c815e34a30770ec8f923ae161c63c8d41e28..d739d03a549bb8b1bd2d65725578512c58ec8e9d 100644
+index f7e2c815e34a30770ec8f923ae161c63c8d41e28..658fbadeba86f5238c2800e92e7a508e7e17a78e 100644
 --- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
 +++ b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
-@@ -25,7 +25,8 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+@@ -18,14 +18,15 @@ import org.checkerframework.checker.nullness.qual.Nullable;
+ 
+ import static java.util.Objects.requireNonNullElse;
+ 
+-public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
++public class BytecodeModifyingURLClassLoader extends URLClassLoader {
+     static {
+         ClassLoader.registerAsParallelCapable();
+     }
  
      private static final Object MISSING_MANIFEST = new Object();
  
@@ -449,10 +457,11 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..d739d03a549bb8b1bd2d65725578512c
      private final Map<String, Object> manifests = new ConcurrentHashMap<>();
  
      public BytecodeModifyingURLClassLoader(
-@@ -33,6 +34,16 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+@@ -33,15 +34,35 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
          final ClassLoader parent,
          final Function<byte[], byte[]> modifier
      ) {
+-        super(urls, parent);
 +        // Compat start
 +        this(urls, parent, (bytes, _) -> modifier.apply(bytes));
 +    }
@@ -462,11 +471,22 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..d739d03a549bb8b1bd2d65725578512c
 +        final ClassLoader parent,
 +        final java.util.function.BiFunction<byte[], java.util.function.BiConsumer<String, byte[]>, byte[]> modifier
 +    ) {
-+        // Compat end
-         super(urls, parent);
++        this(null, urls, parent, null, modifier);
++    }
++
++    protected BytecodeModifyingURLClassLoader(
++        final @Nullable String name,
++        final URL[] urls,
++        final ClassLoader parent,
++        final java.net.@Nullable URLStreamHandlerFactory factory,
++        final java.util.function.BiFunction<byte[], java.util.function.BiConsumer<String, byte[]>, byte[]> modifier
++    ) {
++        super(name, urls, parent, factory);
          this.modifier = modifier;
      }
-@@ -41,7 +52,7 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
++    // Compat end
+ 
+     public BytecodeModifyingURLClassLoader(
          final URL[] urls,
          final ClassLoader parent
      ) {
@@ -475,7 +495,21 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..d739d03a549bb8b1bd2d65725578512c
      }
  
      @Override
-@@ -94,9 +105,10 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+@@ -70,7 +91,7 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+             String pkgname = name.substring(0, i);
+             // Check if package already loaded.
+             final @Nullable Manifest man = this.manifestFor(url);
+-            final URL jarUrl = URI.create(jarName(url)).toURL();
++            final URL jarUrl = jarUrl(url); // Compat
+             if (this.getAndVerifyPackage(pkgname, man, jarUrl) == null) {
+                 try {
+                     if (man != null) {
+@@ -90,16 +111,47 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+             }
+         }
+         final byte[] bytes;
+-        try (final InputStream is = url.openStream()) {
++        try (final InputStream is = this.open(url)) { // Compat
              bytes = is.readAllBytes();
          }
  
@@ -488,6 +522,39 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..d739d03a549bb8b1bd2d65725578512c
          return this.defineClass(name, modified, 0, modified.length, cs);
      }
  
++    // Compat start - plugins use this for their addons, which may be in folders, and may be replaced after closing the loader
++    private final java.util.Set<java.util.jar.JarFile> opened = ConcurrentHashMap.newKeySet();
++
++    private InputStream open(final URL url) throws IOException {
++        final java.net.URLConnection connection = url.openConnection();
++        final InputStream stream = connection.getInputStream();
++        if (connection instanceof JarURLConnection jar) {
++            this.opened.add(jar.getJarFile());
++        }
++        return stream;
++    }
++
++    @Override
++    public void close() throws IOException {
++        super.close();
++        for (final java.util.jar.JarFile jar : this.opened) {
++            jar.close();
++        }
++        this.opened.clear();
++    }
++
++    private static URL jarUrl(final URL url) {
++        try {
++            return URI.create(jarName(url)).toURL();
++        } catch (final IOException | IllegalArgumentException e) {
++            return url; // not in a jar, or in one that only the plugin knows how to read
++        }
++    }
++    // Compat end
++
+     private Package getAndVerifyPackage(
+         String pkgname,
+         Manifest man, URL url
 diff --git a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperPluginClassLoader.java b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperPluginClassLoader.java
 index 18401ede9cd1fc7094c6b74859929938e01795ca..e7e477b1a090a267a6cbf6a4b56bfd162c5e724b 100644
 --- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperPluginClassLoader.java
@@ -758,10 +825,49 @@ index 9ddbb2d72e11c6abbbdb866f3010f276efceda41..fe8f5471c257efa83c9cc10885fd65e7
  
  
 diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
-index 455e8c24d98fcd0ae0a349737a0e709a05ed9170..2efef96ff8aa6e805a80fdce4d902f154a61a770 100644
+index 455e8c24d98fcd0ae0a349737a0e709a05ed9170..1a96fef07e8d65992453582fcd8f9458b0e26044 100644
 --- a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
 +++ b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
-@@ -198,7 +198,10 @@ class PaperPluginInstanceManager {
+@@ -47,8 +47,8 @@ class PaperPluginInstanceManager {
+ 
+     private static final FileProviderSource FILE_PROVIDER_SOURCE = new FileProviderSource("File '%s'"::formatted);
+ 
+-    private final List<Plugin> plugins = new ArrayList<>();
+-    private final Map<String, Plugin> lookupNames = new HashMap<>();
++    private final List<Plugin> plugins = new java.util.concurrent.CopyOnWriteArrayList<>(); // Compat - regions look at it while a plugin is loaded
++    private final Map<String, Plugin> lookupNames = new java.util.concurrent.ConcurrentHashMap<>(); // Compat
+ 
+     private final PluginManager pluginManager;
+     private final CommandMap commandMap;
+@@ -76,7 +76,7 @@ class PaperPluginInstanceManager {
+         return this.isPluginEnabled(plugin);
+     }
+ 
+-    public synchronized boolean isPluginEnabled(@Nullable Plugin plugin) {
++    public boolean isPluginEnabled(@Nullable Plugin plugin) { // Compat - not synchronized, or a region waits here for the plugin that is being enabled, and that one for the region
+         if ((plugin != null) && (this.plugins.contains(plugin))) {
+             return plugin.isEnabled();
+         } else {
+@@ -169,7 +169,17 @@ class PaperPluginInstanceManager {
+         }
+     }
+ 
+-    public synchronized void enablePlugin(@NotNull Plugin plugin) {
++    // Compat start - first the main thread, then the lock. The other way around two threads wait for each other
++    public void enablePlugin(@NotNull Plugin plugin) {
++        io.canvasmc.canvas.compat.MainThread.runLocked("enabling a plugin", () -> this.compat$enablePlugin(plugin));
++    }
++
++    public void disablePlugin(@NotNull Plugin plugin) {
++        io.canvasmc.canvas.compat.MainThread.runLocked("disabling a plugin", () -> this.compat$disablePlugin(plugin));
++    }
++
++    private synchronized void compat$enablePlugin(@NotNull Plugin plugin) {
++        // Compat end
+         if (plugin.isEnabled()) {
+             return;
+         }
+@@ -198,7 +208,10 @@ class PaperPluginInstanceManager {
              } // Paper
  
              try {
@@ -773,7 +879,16 @@ index 455e8c24d98fcd0ae0a349737a0e709a05ed9170..2efef96ff8aa6e805a80fdce4d902f15
              } catch (Throwable ex) {
                  this.server.getLogger().log(Level.SEVERE, "Error occurred while enabling " + plugin.getPluginMeta().getDisplayName() + " (Is it up to date?)", ex);
                  // Paper start - Disable plugins that fail to load
-@@ -233,7 +236,7 @@ class PaperPluginInstanceManager {
+@@ -218,7 +231,7 @@ class PaperPluginInstanceManager {
+         HandlerList.bakeAll();
+     }
+ 
+-    public synchronized void disablePlugin(@NotNull Plugin plugin) {
++    private synchronized void compat$disablePlugin(@NotNull Plugin plugin) { // Compat
+         if (!(plugin instanceof JavaPlugin javaPlugin)) {
+             throw new IllegalArgumentException("Only expects java plugins.");
+         }
+@@ -233,7 +246,7 @@ class PaperPluginInstanceManager {
  
              this.server.getPluginManager().callEvent(new PluginDisableEvent(plugin));
              try {
@@ -782,7 +897,7 @@ index 455e8c24d98fcd0ae0a349737a0e709a05ed9170..2efef96ff8aa6e805a80fdce4d902f15
              } catch (Throwable ex) {
                  this.server.getLogger().log(Level.SEVERE, "Error occurred while disabling " + pluginName, ex);
              }
-@@ -259,7 +262,14 @@ class PaperPluginInstanceManager {
+@@ -259,7 +272,14 @@ class PaperPluginInstanceManager {
                  + pluginName + " (Is it up to date?)", ex, plugin); // Paper
          }
  
@@ -798,7 +913,7 @@ index 455e8c24d98fcd0ae0a349737a0e709a05ed9170..2efef96ff8aa6e805a80fdce4d902f15
  
          // Paper start - Folia schedulers
          try {
-@@ -318,6 +328,8 @@ class PaperPluginInstanceManager {
+@@ -318,6 +338,8 @@ class PaperPluginInstanceManager {
              this.handlePluginException("Error occurred (in the plugin loader) while removing chunk tickets for " + pluginName + " (Is it up to date?)", ex, plugin); // Paper
          }
  
@@ -807,6 +922,25 @@ index 455e8c24d98fcd0ae0a349737a0e709a05ed9170..2efef96ff8aa6e805a80fdce4d902f15
      }
  
      private void handlePluginException(String msg, Throwable ex, Plugin plugin) {
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginManagerImpl.java b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginManagerImpl.java
+index 097500a59336db1bbfffcd1aa4cff7a8586e46ec..7237a0f6202206184ef7c06f244116724809c7f9 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginManagerImpl.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginManagerImpl.java
+@@ -98,7 +98,13 @@ public class PaperPluginManagerImpl implements PluginManager, DependencyContext
+     }
+ 
+     @Override
+-    public synchronized void clearPlugins() {
++    public void clearPlugins() {
++        // Compat start - first the main thread, then the lock
++        io.canvasmc.canvas.compat.MainThread.runLocked("clearing the plugins", this::compat$clearPlugins);
++    }
++
++    private synchronized void compat$clearPlugins() {
++        // Compat end
+         this.instanceManager.clearPlugins();
+         this.permissionManager.clearPermissions();
+         this.paperEventManager.clearEvents();
 diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java
 index 6369b13e1fcdbdb25dd9d6e4d3bffdedbee4f739..675d61fdeaa71f57f8cad1694a26b2d4c8b84dad 100644
 --- a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java
