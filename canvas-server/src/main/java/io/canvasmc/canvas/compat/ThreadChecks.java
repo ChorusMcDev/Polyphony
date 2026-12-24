@@ -162,6 +162,7 @@ final class ThreadChecks {
         "Cannot update waypoint cache async",
         "Cannot update waypoint connection async",
         "Cannot create worlds off global tick",
+        "Cannot set target async",
         "Checking map holder in incorrect region",
         "Dispatching command async",
         "Entity cannot randomly teleport out of region",

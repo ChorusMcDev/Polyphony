@@ -284,7 +284,9 @@ public final class CallSites {
             return NO_STEPS;
         }
         final List<Step> steps = new ArrayList<>();
-        if (org.bukkit.entity.Player.class.isAssignableFrom(owner) && REFUSED_LATE.contains(name)) {
+        // generateTree asks the plugin before it needs the pause, and must not ask again
+        if (org.bukkit.entity.Player.class.isAssignableFrom(owner) && REFUSED_LATE.contains(name)
+            || org.bukkit.RegionAccessor.class.isAssignableFrom(owner) && name.equals("generateTree")) {
             steps.add(args -> {
                 if (MainThread.isBackground()) {
                     throw new MainThread.NeedsPause(name);

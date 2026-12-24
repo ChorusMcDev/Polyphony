@@ -269,6 +269,101 @@ index 78c64992afe5c91059f19b707a11383b35ac6e61..0fbae41888c68b10fa90eef1ee1ea3f3
                  });
              });
          }
+diff --git a/src/main/java/io/papermc/paper/command/PaperCommands.java b/src/main/java/io/papermc/paper/command/PaperCommands.java
+index 651f4395cae6920db56ba775324e0b12a8ccbe6a..b006562385c04cfe3943c9c3b8b435f31f4687d2 100644
+--- a/src/main/java/io/papermc/paper/command/PaperCommands.java
++++ b/src/main/java/io/papermc/paper/command/PaperCommands.java
+@@ -23,7 +23,12 @@ public final class PaperCommands {
+ 
+     public static void registerCommands(final MinecraftServer server) {
+         COMMANDS.put("paper", new PaperCommand("paper"));
+-        COMMANDS.put("tps", new io.papermc.paper.threadedregions.commands.CommandServerHealth()); // Folia - region threading
++        // Compat start - /tps answers like on Paper, the overview of the regions is /regiontps
++        final Command health = new io.papermc.paper.threadedregions.commands.CommandServerHealth(); // Folia - region threading
++        final String healthName = io.canvasmc.canvas.compat.LegacyPlugins.enabled() ? "regiontps" : "tps";
++        health.setName(healthName);
++        COMMANDS.put(healthName, health);
++        // Compat end
+ 
+         COMMANDS.forEach((s, command) -> {
+             server.server.getCommandMap().register(s, "Paper", command);
+@@ -32,7 +37,7 @@ public final class PaperCommands {
+ 
+     public static void registerCommands() {
+         // Paper commands go here
+-        // registerInternalCommand(PaperMSPTCommand.create(), "paper", PaperMSPTCommand.DESCRIPTION, List.of(), Set.of()); // Folia - region threading
++        if (io.canvasmc.canvas.compat.LegacyPlugins.enabled()) registerInternalCommand(PaperMSPTCommand.create(), "paper", PaperMSPTCommand.DESCRIPTION, List.of(), Set.of()); // Folia - region threading // Compat - shows the slowest region
+         registerInternalCommand(PaperVersionCommand.create(), "bukkit", PaperVersionCommand.DESCRIPTION, List.of("ver", "about"), Set.of());
+         registerInternalCommand(PaperPluginsCommand.create(), "bukkit", PaperPluginsCommand.DESCRIPTION, List.of("pl"), Set.of());
+     }
+diff --git a/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java b/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
+index 1d2322169a548d823e256db378752e83f4c87039..785e1f48549c42a97d6210e1ba7311ce114b088b 100644
+--- a/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
++++ b/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
+@@ -13,7 +13,6 @@ import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
+ import net.kyori.adventure.text.Component;
+-import net.minecraft.server.MinecraftServer;
+ import org.bukkit.command.CommandSender;
+ import org.jspecify.annotations.NullMarked;
+ 
+@@ -42,14 +41,16 @@ public class PaperMSPTCommand {
+ 
+     private int execute(CommandContext<CommandSourceStack> context) {
+         CommandSender sender = context.getSource().getSender();
+-        MinecraftServer server = MinecraftServer.getServer();
+ 
+         List<Component> times = new ArrayList<>();
+-        times.addAll(eval(server.tickTimes5s));
+-        times.addAll(eval(server.tickTimes10s));
+-        times.addAll(eval(server.tickTimes1m));
++        // Compat start - there is no single tick loop, so show the region with the highest average
++        final long now = System.nanoTime();
++        times.addAll(slowest(handle -> handle.getTickReport5s(now)));
++        times.addAll(slowest(handle -> handle.getTickReport15s(now)));
++        times.addAll(slowest(handle -> handle.getTickReport1m(now)));
++        // Compat end
+ 
+-        sender.sendMessage(text().content("Server tick times ").color(GOLD)
++        sender.sendMessage(text().content("Server tick times of the slowest region ").color(GOLD)
+             .append(text().color(YELLOW)
+                 .append(
+                     text("("),
+@@ -63,7 +64,7 @@ public class PaperMSPTCommand {
+             ).append(
+                 text(" from last 5s"),
+                 text(",", GRAY),
+-                text(" 10s"),
++                text(" 15s"),
+                 text(",", GRAY),
+                 text(" 1m"),
+                 text(":", YELLOW)
+@@ -81,13 +82,18 @@ public class PaperMSPTCommand {
+         return Command.SINGLE_SUCCESS;
+     }
+ 
+-    private static List<Component> eval(TickData tickData) {
+-        TickData.TickReportData reportData = tickData.generateTickReport(null, System.nanoTime(), MinecraftServer.getServer().tickRateManager().nanosecondsPerTick());
+-        double avgD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().average() * 1.0E-6D;
+-        double minD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().least() * 1.0E-6D;
+-        double maxD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().greatest() * 1.0E-6D;
+-        return Arrays.asList(getColor(avgD), getColor(minD), getColor(maxD));
++    // Compat start
++    private static List<Component> slowest(final java.util.function.Function<io.papermc.paper.threadedregions.TickRegionScheduler.RegionScheduleHandle, TickData.TickReportData> report) {
++        final TickData.TickReportData slowest = ((org.bukkit.craftbukkit.CraftServer) org.bukkit.Bukkit.getServer()).compat$tickHandles().stream()
++            .map(report).filter(java.util.Objects::nonNull) // null before the first tick
++            .max(java.util.Comparator.comparingDouble(data -> data.timePerTickData().segmentAll().average())).orElse(null);
++        if (slowest == null) {
++            return Arrays.asList(getColor(0.0), getColor(0.0), getColor(0.0));
++        }
++        final var all = slowest.timePerTickData().segmentAll();
++        return Arrays.asList(getColor(all.average() * 1.0E-6D), getColor(all.least() * 1.0E-6D), getColor(all.greatest() * 1.0E-6D));
+     }
++    // Compat end
+ 
+     private static Component getColor(double avg) {
+         return text(DF.format(avg), avg >= 50 ? RED : avg >= 40 ? YELLOW : GREEN);
 diff --git a/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java b/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java
 index 3ab8dbf2768a4ef8fb53af6f5431f7f6afe6d168..458c49ac9a2ca9aa589d0bbf9438d39d4965af7e 100644
 --- a/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java
@@ -818,7 +913,7 @@ index ecded94d13f50b61d93adda9c2bc8997fd92abf3..3b1c0b3811fb5da2fc3285f174d609b3
              if (reason != null) {
                  MinecraftServer.LOGGER.warn("Asynchronous " + reason + "! Blocking thread until it returns ", new IllegalStateException());
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..c52efeb54d9949d47edcc8c51da876ab0ebac398 100644
+index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..a5d38cf264d702483f1a39d94768dea62066012c 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -912,6 +912,18 @@ public final class CraftServer implements Server {
@@ -984,7 +1079,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..c52efeb54d9949d47edcc8c51da876ab
          // Folia start - region threading
          ca.spottedleaf.concurrentutil.scheduler.SchedulableTick task = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentTickingTask();
          if (task == null) {
-@@ -2937,7 +3001,7 @@ public final class CraftServer implements Server {
+@@ -2937,15 +3001,37 @@ public final class CraftServer implements Server {
      public void restart() {
          // Canvas start - region threading
          // we disable this command, why the fuck isn't this throwing already
@@ -993,27 +1088,37 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..c52efeb54d9949d47edcc8c51da876ab
              throw new UnsupportedOperationException("Unsupported in region threading");
          }
          // Canvas end - region threading
-@@ -2946,6 +3010,19 @@ public final class CraftServer implements Server {
+         org.spigotmc.RestartCommand.restart();
+     }
  
++    // Compat start - TPS of the slowest region over 1, 5 and 15 minutes, in the order that Paper uses
++    public double[] compat$slowestTps() {
++        final long now = System.nanoTime();
++        final double[] ret = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE};
++        for (final var handle : this.compat$tickHandles()) {
++            if (handle.getTickReport1m(now) == null) continue; // has not ticked yet
++            ret[0] = Math.min(ret[0], handle.getTickReport1m(now).tpsData().segmentAll().average());
++            ret[1] = Math.min(ret[1], handle.getTickReport5m(now).tpsData().segmentAll().average());
++            ret[2] = Math.min(ret[2], handle.getTickReport15m(now).tpsData().segmentAll().average());
++        }
++        for (int i = 0; i < ret.length; i++) {
++            if (ret[i] == Double.MAX_VALUE) ret[i] = 20.0; // nothing has ticked yet
++        }
++        return ret;
++    }
++    // Compat end
++
      @Override
      public double[] getTPS() {
 +        // Compat start
 +        if (io.canvasmc.canvas.compat.MainThread.isCurrent() || io.canvasmc.canvas.compat.MainThread.isBackground()) {
-+            final long now = System.nanoTime();
-+            final double[] ret = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE};
-+            for (final var handle : this.compat$tickHandles()) {
-+                if (handle.getTickReport1m(now) == null) continue; // has not ticked yet
-+                ret[0] = Math.min(ret[0], handle.getTickReport1m(now).tpsData().segmentAll().average());
-+                ret[1] = Math.min(ret[1], handle.getTickReport5m(now).tpsData().segmentAll().average());
-+                ret[2] = Math.min(ret[2], handle.getTickReport15m(now).tpsData().segmentAll().average());
-+            }
-+            return ret;
++            return this.compat$slowestTps();
 +        }
 +        // Compat end
          // Folia start - region threading
          ca.spottedleaf.concurrentutil.scheduler.SchedulableTick task = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentTickingTask();
          if (task == null) {
-@@ -3136,6 +3213,12 @@ public final class CraftServer implements Server {
+@@ -3136,6 +3222,12 @@ public final class CraftServer implements Server {
  
      @Override
      public int getCurrentTick() {
@@ -1026,12 +1131,12 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..c52efeb54d9949d47edcc8c51da876ab
          return (int)io.papermc.paper.threadedregions.RegionizedServer.getCurrentTick(); // Folia - region threading
      }
  
-@@ -3170,6 +3253,17 @@ public final class CraftServer implements Server {
+@@ -3170,6 +3262,17 @@ public final class CraftServer implements Server {
      public void allowPausing(final Plugin plugin, final boolean value) {
          this.console.addPluginAllowingSleep(plugin.getName(), value);
      }
 +    // Compat start
-+    private List<io.papermc.paper.threadedregions.TickRegionScheduler.RegionScheduleHandle> compat$tickHandles() {
++    public List<io.papermc.paper.threadedregions.TickRegionScheduler.RegionScheduleHandle> compat$tickHandles() {
 +        final List<io.papermc.paper.threadedregions.TickRegionScheduler.RegionScheduleHandle> ret = new ArrayList<>();
 +        ret.add(io.papermc.paper.threadedregions.RegionizedServer.getGlobalTickData());
 +        for (final ServerLevel level : this.console.getAllLevels()) {
@@ -1526,18 +1631,25 @@ index 7e7a0ed944961af5ab7a49bc659da2862d2e2c82..7a0aaf20f1b2f58a20432ee328f3c375
              throw new IllegalStateException("Asynchronous " + reason + "!");
          }
 diff --git a/src/main/java/org/spigotmc/RestartCommand.java b/src/main/java/org/spigotmc/RestartCommand.java
-index 93e9beb5a0f12429fbe78c2312f00c3a8f3c05ab..018746255e42f1670c937e1cbb6bb8b24798862e 100644
+index 93e9beb5a0f12429fbe78c2312f00c3a8f3c05ab..70efeb20dbc5da34ded852786d207b069d2d0aa6 100644
 --- a/src/main/java/org/spigotmc/RestartCommand.java
 +++ b/src/main/java/org/spigotmc/RestartCommand.java
-@@ -32,6 +32,15 @@ public class RestartCommand extends Command {
+@@ -20,7 +20,7 @@ public class RestartCommand extends Command {
+     @Override
+     public boolean execute(CommandSender sender, String currentAlias, String[] args) {
+         if (this.testPermission(sender)) {
+-            MinecraftServer.getServer().processQueue.add(RestartCommand::restart);
++            requestRestart(SpigotConfig.restartScript); // Compat - like /stop, only ask for it
+         }
+         return true;
+     }
+@@ -32,6 +32,13 @@ public class RestartCommand extends Command {
      private static void restart(final String restartScript) {
          // Canvas start - region threading
          // we disable this command, why the fuck isn't this throwing already
 +        // Compat start - shutting down here would wait for the regions this thread has paused, so only ask for it
 +        if (io.canvasmc.canvas.compat.MainThread.isCurrent()) {
-+            final boolean restarting = addShutdownHook(restartScript);
-+            System.out.println(restarting ? "Attempting to restart with " + restartScript : "Startup script '" + restartScript + "' does not exist! Stopping server.");
-+            MinecraftServer.getServer().halt(false, restarting);
++            requestRestart(restartScript);
 +            // On Paper this call never returns. Waiting here would keep the shutdown from pausing the regions, so leave the plugin's code instead.
 +            throw new RestartInProgress();
 +        }
@@ -1545,11 +1657,17 @@ index 93e9beb5a0f12429fbe78c2312f00c3a8f3c05ab..018746255e42f1670c937e1cbb6bb8b2
          if (true) {
              throw new UnsupportedOperationException("Unsupported in region threading");
          }
-@@ -54,6 +63,14 @@ public class RestartCommand extends Command {
+@@ -54,6 +61,20 @@ public class RestartCommand extends Command {
          }
      }
  
 +    // Compat start
++    private static void requestRestart(final String restartScript) {
++        final boolean restarting = addShutdownHook(restartScript);
++        System.out.println(restarting ? "Attempting to restart with " + restartScript : "Startup script '" + restartScript + "' does not exist! Stopping server.");
++        MinecraftServer.getServer().halt(false, restarting);
++    }
++
 +    private static final class RestartInProgress extends Error {
 +        private RestartInProgress() {
 +            super("The server is restarting", null, false, false);
@@ -1573,6 +1691,41 @@ index 44e546dae8644ef4fade3cd262af93a3438b8bc9..e67b3cfa80e4fa45f92bb71b9a1f9d88
          MinecraftServer console = MinecraftServer.getServer();
          org.spigotmc.SpigotConfig.init((File) console.options.valueOf("spigot-settings"));
          for (ServerLevel world : console.getAllLevels()) {
+diff --git a/src/main/java/org/spigotmc/SpigotConfig.java b/src/main/java/org/spigotmc/SpigotConfig.java
+index 1b4b8b7a14fc8eec5768e720e481b6855e844304..4e8c18944bc055550da4320ab87d4296c7c189b1 100644
+--- a/src/main/java/org/spigotmc/SpigotConfig.java
++++ b/src/main/java/org/spigotmc/SpigotConfig.java
+@@ -183,7 +183,7 @@ public class SpigotConfig {
+         SpigotConfig.restartOnCrash = SpigotConfig.getBoolean("settings.restart-on-crash", SpigotConfig.restartOnCrash);
+         SpigotConfig.restartScript = SpigotConfig.getString("settings.restart-script", SpigotConfig.restartScript);
+         SpigotConfig.restartMessage = SpigotConfig.transform(SpigotConfig.getString("messages.restart", "Server is restarting"));
+-        // SpigotConfig.commands.put("restart", new RestartCommand("restart")); // Folia - region threading
++        SpigotConfig.commands.put("restart", new RestartCommand("restart")); // Compat - works again, see RestartCommand
+     }
+ 
+     public static boolean bungee;
+@@ -229,7 +229,7 @@ public class SpigotConfig {
+     }
+ 
+     private static void tpsCommand() {
+-        // SpigotConfig.commands.put("tps", new TicksPerSecondCommand("tps")); // Folia - region threading
++        if (io.canvasmc.canvas.compat.LegacyPlugins.enabled()) SpigotConfig.commands.put("tps", new TicksPerSecondCommand("tps")); // Folia - region threading // Compat - same text as Paper, for the slowest region
+     }
+ 
+     public static int playerSample;
+diff --git a/src/main/java/org/spigotmc/TicksPerSecondCommand.java b/src/main/java/org/spigotmc/TicksPerSecondCommand.java
+index 45008a9ed8d128232a832c0568f9685f9ff7b334..a92a1920c84452c186c0ea2d6e81f7a9ca6bb136 100644
+--- a/src/main/java/org/spigotmc/TicksPerSecondCommand.java
++++ b/src/main/java/org/spigotmc/TicksPerSecondCommand.java
+@@ -38,7 +38,7 @@ public class TicksPerSecondCommand extends Command {
+             return true;
+         }
+ 
+-        final double[] tps = org.bukkit.Bukkit.getTPS();
++        final double[] tps = ((org.bukkit.craftbukkit.CraftServer) org.bukkit.Bukkit.getServer()).compat$slowestTps(); // Compat - the slowest region, also when no region runs this
+         final Component[] tpsAvg = new Component[tps.length];
+ 
+         for (int i = 0; i < tps.length; i++) {
 diff --git a/src/main/resources/META-INF/services/io.papermc.paper.plugin.provider.classloader.PluginCallRewriter b/src/main/resources/META-INF/services/io.papermc.paper.plugin.provider.classloader.PluginCallRewriter
 new file mode 100644
 index 0000000000000000000000000000000000000000..3f66c744b9ee69430ea43cdcb0434e9c19730495
