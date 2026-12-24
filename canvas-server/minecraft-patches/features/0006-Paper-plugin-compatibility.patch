@@ -4005,6 +4005,52 @@ index 726397ecd5b9418174f480356f71da8cca037257..bc121d19d70295f5247889fdc9356ee6
      }
  
      @Override
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index ad9b79adec2352c75ff7a1ce6940a787f190a160..90b4a01328897d0336aac7e2e218066835517c3f 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -496,7 +496,13 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+ 
+     public @Nullable BlockEntity getBlockEntity(final BlockPos pos, final LevelChunk.EntityCreationType creationType) {
+         // CraftBukkit start
+-        BlockEntity blockEntity = this.level.getCurrentWorldData().capturedBlockEntities.get(pos); // Folia - region threading
++        // Compat start - plugins read this from their own threads, as Paper allows. Those have no region: look, but change nothing
++        final io.papermc.paper.threadedregions.RegionizedWorldData worldData = this.level.getCurrentWorldData();
++        if (worldData == null) {
++            return this.compat$lookUpBlockEntity(pos, creationType);
++        }
++        BlockEntity blockEntity = worldData.capturedBlockEntities.get(pos); // Folia - region threading
++        // Compat end
+         if (blockEntity == null) {
+             blockEntity = this.canvas$getFromBuckets(pos.getX(), pos.getY(), pos.getZ()); // Canvas - optimize block entity fetching
+         }
+@@ -526,6 +532,26 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         return blockEntity;
+     }
+ 
++    // Compat start
++    private @Nullable BlockEntity compat$lookUpBlockEntity(final BlockPos pos, final LevelChunk.EntityCreationType creationType) {
++        BlockEntity found = this.canvas$getFromBuckets(pos.getX(), pos.getY(), pos.getZ());
++        if (found != null) {
++            return found.isRemoved() ? null : found;
++        }
++        // not in the world yet: hand out a copy that the world does not know
++        final CompoundTag tag = this.pendingBlockEntities.get(pos);
++        if (tag != null && !"DUMMY".equals(tag.getStringOr("id", ""))) {
++            found = BlockEntity.loadStatic(pos, this.getBlockState(pos), tag, this.level.registryAccess());
++        } else if (tag != null || creationType == LevelChunk.EntityCreationType.IMMEDIATE) {
++            found = this.createBlockEntity(pos);
++        }
++        if (found != null) {
++            found.setLevel(this.level);
++        }
++        return found;
++    }
++    // Compat end
++
+     public void addAndRegisterBlockEntity(final BlockEntity blockEntity) {
+         this.setBlockEntity(blockEntity);
+         if (this.isInLevel()) {
 diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
 index 4e1359f85d66185c57a27302fd4672cd7e265874..ae1d503d87c93fb4cfbe40dcdbb09835dc15432b 100644
 --- a/net/minecraft/world/level/chunk/LevelChunkSection.java
