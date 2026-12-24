@@ -82,31 +82,38 @@ public final class StatusView {
             final ServerNumbers numbers = ServerNumbers.take();
             final List<Component> lines = new ArrayList<>();
             lines.add(title("All regions"));
-            lines.add(label("TPS, lowest / median / highest region"));
-            for (final Span span : Span.values()) {
-                final double[] tps = numbers.sorted(span, Ticks::tps);
-                if (tps.length != 0) {
-                    lines.add(line(text("  " + span.text + ": "), perSecond(tps[0], numbers.target()), muted(" / "), perSecond(median(tps), numbers.target()),
-                        muted(" / "), perSecond(tps[tps.length - 1], numbers.target()), verdict(tps[0], numbers.target())));
+            final boolean any = !numbers.regions().isEmpty();
+            if (any) {
+                lines.add(label("TPS, lowest / median / highest region"));
+                for (final Span span : Span.values()) {
+                    final double[] tps = numbers.sorted(span, Ticks::tps);
+                    if (tps.length != 0) {
+                        lines.add(line(text("  " + span.text + ": "), perSecond(tps[0], numbers.target()), muted(" / "), perSecond(median(tps), numbers.target()),
+                            muted(" / "), perSecond(tps[tps.length - 1], numbers.target()), verdict(tps[0], numbers.target())));
+                    }
                 }
-            }
-            lines.add(label("Milliseconds per tick of the slowest region, average / 95% are below / longest"));
-            for (final Span span : Span.values()) {
-                final Ticks ticks = numbers.slowest(span);
-                if (ticks != null) {
-                    lines.add(line(text("  " + span.text + ": "), times(numbers, ticks)));
+                lines.add(label("Milliseconds per tick of the slowest region, average / 95% are below / longest"));
+                for (final Span span : Span.values()) {
+                    final Ticks ticks = numbers.slowest(span);
+                    if (ticks != null) {
+                        lines.add(line(text("  " + span.text + ": "), times(numbers, ticks)));
+                    }
                 }
+            } else {
+                lines.add(text("There are none right now, because no chunks are loaded."));
             }
             lines.add(line(label("Global region: "), speed(numbers, numbers.global())));
-            lines.add(label("Busiest regions"));
-            for (final Region region : numbers.regions().subList(0, Math.min(WORST + 2, numbers.regions().size()))) {
-                lines.add(worst(sender, numbers, region, "  "));
-            }
-            lines.add(label("Worlds"));
-            for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
-                final List<Region> regions = numbers.regions().stream().filter(region -> region.level() == level).toList();
-                if (!regions.isEmpty()) {
-                    lines.add(line(value("  " + level.getWorld().getName()), text(": "), totals(regions)));
+            if (any) {
+                lines.add(label("Busiest regions"));
+                for (final Region region : numbers.regions().subList(0, Math.min(WORST + 2, numbers.regions().size()))) {
+                    lines.add(worst(sender, numbers, region, "  "));
+                }
+                lines.add(label("Worlds"));
+                for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
+                    final List<Region> regions = numbers.regions().stream().filter(region -> region.level() == level).toList();
+                    if (!regions.isEmpty()) {
+                        lines.add(line(value("  " + level.getWorld().getName()), text(": "), totals(regions)));
+                    }
                 }
             }
             lines.add(load(numbers));

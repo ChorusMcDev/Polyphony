@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Shapeless recipes work like on Paper again. Recipes whose ingredients overlap could fail depending on where the items lay.
+- `/tps all` no longer shows empty headings when no chunks are loaded.
+
 ## 0.1.0
 
 First public version, for Minecraft 26.3 and Java 25.
