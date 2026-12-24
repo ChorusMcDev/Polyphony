@@ -967,6 +967,34 @@ index 37ed8e60511723472fa4152f3e34acee50004592..6be272ceebba6fd930619430990a04c5
  
                  if (!reschedule) {
                      this.run = null;
+diff --git a/io/papermc/paper/util/KeepAlive.java b/io/papermc/paper/util/KeepAlive.java
+index 66d6af2833d76af28fbeb2ce70c194a559572460..d9eda40a881e20d52f1a26702750d22e49a4a727 100644
+--- a/io/papermc/paper/util/KeepAlive.java
++++ b/io/papermc/paper/util/KeepAlive.java
+@@ -15,8 +15,23 @@ public class KeepAlive {
+     public final PingCalculator pingCalculator1m = new PingCalculator(java.util.concurrent.TimeUnit.MINUTES.toNanos(1L));
+     public final PingCalculator pingCalculator5s = new PingCalculator(java.util.concurrent.TimeUnit.SECONDS.toNanos(5L));
+ 
++    // Compat start - what was asked before the player moved on to the next phase and not answered yet. Clients behind ViaVersion can
++    // answer after that, and must not be disconnected for it
++    private final java.util.Set<Long> compat$askedEarlier = java.util.concurrent.ConcurrentHashMap.newKeySet();
++
++    public boolean compat$answersEarlier(final long challengeId) {
++        return this.compat$askedEarlier.remove(challengeId);
++    }
++    // Compat end
++
+     public KeepAlive copyForListenerHandoff() {
+         KeepAlive copy = new KeepAlive();
++        // Compat start
++        copy.compat$askedEarlier.addAll(this.compat$askedEarlier);
++        for (final PendingKeepAlive pending : this.pendingKeepAlives) {
++            copy.compat$askedEarlier.add(pending.challengeId());
++        }
++        // Compat end
+         copy.lastKeepAliveTx = this.lastKeepAliveTx;
+         copy.pingCalculator1m.copyFrom(this.pingCalculator1m);
+         copy.pingCalculator5s.copyFrom(this.pingCalculator5s);
 diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
 index bfafbd4e145c4c3e4645ca93a4e19147f4f12448..aca207b3cc4bd24b3fdba5d18f1adb058b4b9f05 100644
 --- a/net/minecraft/commands/Commands.java
@@ -2682,10 +2710,22 @@ index d2106aa1acb7858062703fcc81e41773f381faa1..a5c0fc9b8d3ef143bbd9df3c84879f3a
                              suggestions.getList().removeIf(suggestion -> suggestion.getText().contains(":"));
                          }
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index cef906f219a6e542b00d6b9c2fffa042af49af84..7be237c4c4f781cbd36d8bc7673a8306a6f9d224 100644
+index cef906f219a6e542b00d6b9c2fffa042af49af84..031333a977a9b50d8164f3ccbce5749fad35d9cf 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -188,7 +188,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -139,6 +139,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+             }
+         }
+ 
++        // Compat start - a late answer from before the player entered the game
++        if (this.keepAlive.compat$answersEarlier(packet.getId())) {
++            return;
++        }
++        // Compat end
+         LOGGER.info("Disconnecting {} for sending keepalive response ({}) without matching challenge!", this.playerProfile().name(), packet.getId());
+         this.disconnectAsync(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT);
+         // Paper end - improve keepalives
+@@ -188,7 +193,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
                  this.clientBrand = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(data)).readUtf(256);
              }
  
@@ -2694,7 +2734,7 @@ index cef906f219a6e542b00d6b9c2fffa042af49af84..7be237c4c4f781cbd36d8bc7673a8306
          } catch (final Exception e) {
              LOGGER.error("Couldn't handle custom payload on channel {}", identifier, e);
              this.disconnect(Component.literal("Invalid custom payload payload!"), io.papermc.paper.connection.DisconnectionReason.INVALID_PAYLOAD); // Paper - kick event cause
-@@ -428,9 +428,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -428,9 +433,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
              onMain = ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(serverGamePacketListener.player);
          } else if (this instanceof ServerConfigurationPacketListenerImpl configurationPacketListener) {
              net.minecraft.server.level.ServerPlayer player = configurationPacketListener.switchToMain;
