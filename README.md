@@ -1,13 +1,35 @@
-# Polyphony
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-on-dark.svg">
+    <img src=".github/assets/logo-on-light.svg" alt="Polyphony" width="520">
+  </picture>
+</p>
 
-A Minecraft server based on [Canvas](https://github.com/CraftCanvasMC/Canvas) (a fork of Folia) that also runs plugins written for Paper.
-Regions tick in parallel, and a compatibility layer runs plugins without Folia support the way they expect it.
+<p align="center"><b>Your Paper plugins, on a server that uses all your cores.</b></p>
 
-**Status: in testing, not production ready.** Do not use it on a live server without a backup.
+<p align="center">Minecraft 26.3 · Java 25 · GPL-3.0 · made for the Chorus network</p>
 
-- Minecraft 26.3, Java 25
-- Plugins with Folia support run as on Folia. All others run in compatibility mode, which can be turned off with `compatibility.enabled` in `config/polyphony-server.yml`.
-- Main command: `/polyphony`
+> [!WARNING]
+> Polyphony is in testing and **not production ready**. Try it with a copy of your world, not on a live server.
+
+Polyphony is a Minecraft server based on [Canvas](https://github.com/CraftCanvasMC/Canvas), a fork of Folia. Parts of the world that are far apart tick at the same time on different threads.
+Normally that means giving up most of your plugins. Polyphony has a compatibility layer that runs plugins made for Paper the way they expect.
+
+- **Fast when players spread out:** 19 TPS with 100 simulated players where Paper had 6. [See the numbers](#measured-polyphony-against-paper)
+- **Keeps your plugins:** plugins without Folia support run in compatibility mode, without changes to the plugin
+- **Full speed for Folia plugins:** they skip the compatibility layer and run in parallel
+- **Tested against Paper:** all 13,451 public API methods are run on both servers and compared
+
+## Quick start
+
+You need Java 25 and a jar you [built yourself](#build) or got from the team.
+
+```bash
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony.jar nogui
+```
+
+The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
+Settings, commands and what compatibility mode does are explained in [DOCS.md](DOCS.md).
 
 ## Comparison
 
@@ -82,14 +104,25 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 
 ## Build
 
+You need Git and Java 25.
+
 ```bash
 ./gradlew applyAllPatches
 ./gradlew :canvas-server:createPaperclipJar
 ```
 
-The jar is written to `canvas-server/build/libs`. It holds only patches and downloads the original server from Mojang on its first start.
+The jar is written to `canvas-server/build/libs`. It holds only patches, no Minecraft code.
+
+## More
+
+- [DOCS.md](DOCS.md): settings, commands, compatibility mode, known limits
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to report problems and change the code
+- [UPSTREAM.md](UPSTREAM.md): version numbers and how we follow Canvas
+- [SECURITY.md](SECURITY.md): how to report exploits
 
 ## Credits and license
 
-Built on the work of Canvas, Folia, Paper, Spigot and CraftBukkit. Licensed under the [GPL-3.0](LICENSE), like Canvas.
-Please do not ask the Canvas or Paper teams for support with Polyphony.
+Polyphony stands on the work of [Canvas](https://github.com/CraftCanvasMC/Canvas), [Folia](https://github.com/PaperMC/Folia), [Paper](https://github.com/PaperMC/Paper), Spigot and CraftBukkit, and of the projects Canvas takes patches from, such as Purpur, Leaf and Lithium.
+If you like what it does, consider [supporting the Canvas developers](https://ko-fi.com/dueris).
+
+Licensed under the [GPL-3.0](LICENSE), like Canvas. Please do not ask the Canvas or Paper teams for help with Polyphony.
