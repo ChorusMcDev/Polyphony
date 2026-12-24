@@ -434,7 +434,7 @@ index 9146f18a6a8ecfb3a3580f15df6d917deec8a903..b4805446e6bb286b1b620bcc14fbdec0
                  throw new RuntimeException("Could not run '%s' lifecycle event handler from %s".formatted(lifecycleEventType.name(), registeredHandler.owner().getPluginMeta().getDisplayName()), ex);
              } finally {
 diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
-index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..3ebbe81ff01fa28d65c030ba69adf4536fd82fc5 100644
+index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..7d10421362dd70e28fb0898e566b2d0c6c7c4968 100644
 --- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 +++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 @@ -2,7 +2,9 @@ package io.papermc.paper.plugin.manager;
@@ -492,7 +492,7 @@ index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..3ebbe81ff01fa28d65c030ba69adf453
 +
 +    private void passOnMainThread(final Event event, final RegisteredListener[] listeners, final int from, final int to) {
 +        final Object target = foreignTarget(event);
-+        MainThread.run(() -> {
++        MainThread.run(event.getEventName(), () -> {
 +            final Object previous = target == null ? null : MainThread.enter(target);
              try {
 -                registration.callEvent(event);
@@ -1512,10 +1512,10 @@ index 7e7a0ed944961af5ab7a49bc659da2862d2e2c82..7a0aaf20f1b2f58a20432ee328f3c375
              throw new IllegalStateException("Asynchronous " + reason + "!");
          }
 diff --git a/src/main/java/org/spigotmc/RestartCommand.java b/src/main/java/org/spigotmc/RestartCommand.java
-index 93e9beb5a0f12429fbe78c2312f00c3a8f3c05ab..eb2feef3b361c6b419b45854fcfd4228cb2b1dbd 100644
+index 93e9beb5a0f12429fbe78c2312f00c3a8f3c05ab..018746255e42f1670c937e1cbb6bb8b24798862e 100644
 --- a/src/main/java/org/spigotmc/RestartCommand.java
 +++ b/src/main/java/org/spigotmc/RestartCommand.java
-@@ -32,6 +32,14 @@ public class RestartCommand extends Command {
+@@ -32,6 +32,15 @@ public class RestartCommand extends Command {
      private static void restart(final String restartScript) {
          // Canvas start - region threading
          // we disable this command, why the fuck isn't this throwing already
@@ -1524,12 +1524,28 @@ index 93e9beb5a0f12429fbe78c2312f00c3a8f3c05ab..eb2feef3b361c6b419b45854fcfd4228
 +            final boolean restarting = addShutdownHook(restartScript);
 +            System.out.println(restarting ? "Attempting to restart with " + restartScript : "Startup script '" + restartScript + "' does not exist! Stopping server.");
 +            MinecraftServer.getServer().halt(false, restarting);
-+            return;
++            // On Paper this call never returns. Waiting here would keep the shutdown from pausing the regions, so leave the plugin's code instead.
++            throw new RestartInProgress();
 +        }
 +        // Compat end
          if (true) {
              throw new UnsupportedOperationException("Unsupported in region threading");
          }
+@@ -54,6 +63,14 @@ public class RestartCommand extends Command {
+         }
+     }
+ 
++    // Compat start
++    private static final class RestartInProgress extends Error {
++        private RestartInProgress() {
++            super("The server is restarting", null, false, false);
++        }
++    }
++    // Compat end
++
+     // Paper start - sync copied from above with minor changes, async added
+     private static void shutdownServer(boolean isRestarting) {
+         if (MinecraftServer.getServer().isSameThread()) {
 diff --git a/src/main/java/org/spigotmc/SpigotCommand.java b/src/main/java/org/spigotmc/SpigotCommand.java
 index 44e546dae8644ef4fade3cd262af93a3438b8bc9..e67b3cfa80e4fa45f92bb71b9a1f9d88ff5adf5b 100644
 --- a/src/main/java/org/spigotmc/SpigotCommand.java

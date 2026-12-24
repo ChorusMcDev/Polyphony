@@ -125,13 +125,22 @@ public final class MainThread {
 
     /** Pauses all regions and runs the task as the main thread. Reentrant. Callable from region, global and other server threads. */
     public static void run(final Runnable task) {
-        call(() -> {
+        run(task, task);
+    }
+
+    /** @param source what the pause is for, a name or an object of the class that asks for it. Only used by {@link PauseStats}. */
+    public static void run(final Object source, final Runnable task) {
+        call(source, () -> {
             task.run();
             return null;
         });
     }
 
     public static <T> T call(final Supplier<T> task) {
+        return call(task, task);
+    }
+
+    private static <T> T call(final Object source, final Supplier<T> task) {
         if (isCurrent()) {
             final Context before = context();
             depth++;
@@ -143,6 +152,16 @@ public final class MainThread {
             }
         }
 
+        if (PauseStats.ENABLED) {
+            final long asked = System.nanoTime();
+            final boolean gate = TickGate.enter();
+            final long since = System.nanoTime();
+            try {
+                return own(task, gate);
+            } finally {
+                PauseStats.add(source, asked, since, System.nanoTime());
+            }
+        }
         return own(task, TickGate.enter());
     }
 
@@ -218,6 +237,7 @@ public final class MainThread {
         if (isCurrent()) {
             return task.get();
         }
+        final long asked = PauseStats.ENABLED ? System.nanoTime() : 0L;
         while (!TickGate.tryEnter(BLOCKED_AFTER_NANOS)) {
             final Thread main = owner;
             if (main != null && waitsInPlugin(main) && LENDING.tryLock()) {
@@ -233,10 +253,14 @@ public final class MainThread {
             }
         }
         background = true;
+        final long since = PauseStats.ENABLED ? System.nanoTime() : 0L;
         try {
             return own(task, true);
         } finally {
             background = false;
+            if (PauseStats.ENABLED) {
+                PauseStats.add("background thread", asked, since, System.nanoTime());
+            }
         }
     }
 
