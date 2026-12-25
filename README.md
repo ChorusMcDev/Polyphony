@@ -34,7 +34,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 3. Start it:
 
 ```bash
-java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.1.jar nogui
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.2.jar nogui
 ```
 
 The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
@@ -43,7 +43,7 @@ Settings, commands and what compatibility mode does are explained in [DOCS.md](D
 > [!TIP]
 > Do many of your players gather in one place? Turn on [lag relief](DOCS.md#recommended-lag-relief). It is the setting that helps most there.
 
-To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.1.jar --repo ChorusMcDev/Polyphony`.
+To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.2.jar --repo ChorusMcDev/Polyphony`.
 
 ## Comparison
 
