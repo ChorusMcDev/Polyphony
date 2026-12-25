@@ -3,6 +3,10 @@ package io.canvasmc.canvas.compat;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -42,7 +46,52 @@ public final class LegacyPlugins {
     }
 
     public static boolean isLegacy(final @Nullable PluginMeta meta) {
-        return meta != null && !meta.isFoliaSupported() && enabled();
+        return meta != null && (!meta.isFoliaSupported() || needed(meta) != null) && enabled();
+    }
+
+    /** Names of the plugins that are legacy, also under the names of other plugins that they stand in for, each with its own name. */
+    private static final Map<String, String> LEGACY_NAMES = new ConcurrentHashMap<>();
+    /** Plugins that support Folia, but need a legacy one, with the name of that. */
+    private static final Map<String, String> NEEDING = new ConcurrentHashMap<>();
+    /** Only hands the calls on to another plugin, so it does not matter in which mode it runs. */
+    private static final Set<String> GO_BETWEENS = Set.of("Vault");
+
+    /**
+     * Looks through plugins before any of them is made. One that cannot run without a legacy plugin becomes legacy too: it calls that plugin's
+     * code directly, and may find out from it whether this is Folia. WorldGuard does so with FastAsyncWorldEdit, and then uses the scheduler
+     * of Paper.
+     */
+    public static void resolve(final Collection<? extends PluginMeta> metas) {
+        final List<PluginMeta> open = new ArrayList<>();
+        for (final PluginMeta meta : metas) {
+            if (meta.isFoliaSupported()) {
+                open.add(meta);
+            } else {
+                addLegacy(meta);
+            }
+        }
+        // until nothing changes, as the plugin that is needed may itself need a legacy one
+        while (open.removeIf(meta -> {
+            for (final String name : meta.getPluginDependencies()) {
+                final String legacy = LEGACY_NAMES.get(name);
+                if (legacy != null && !GO_BETWEENS.contains(name)) {
+                    NEEDING.put(meta.getName(), legacy);
+                    addLegacy(meta);
+                    return true;
+                }
+            }
+            return false;
+        }));
+    }
+
+    private static void addLegacy(final PluginMeta meta) {
+        meta.getProvidedPlugins().forEach(name -> LEGACY_NAMES.put(name, meta.getName()));
+        LEGACY_NAMES.put(meta.getName(), meta.getName());
+    }
+
+    /** The legacy plugin because of which this one is legacy, although it supports Folia. */
+    public static @Nullable String needed(final PluginMeta meta) {
+        return NEEDING.isEmpty() ? null : NEEDING.get(meta.getName());
     }
 
     /** Whether a callback object was written by a legacy plugin, for places that are not told which plugin gave it. */

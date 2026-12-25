@@ -80,6 +80,8 @@ This is not an error. It means:
 
 To turn it off and refuse such plugins, set `enabled: false` under `compatibility` in `config/polyphony-server.yml` and restart.
 
+A plugin that supports Folia but needs one that does not runs in compatibility mode too, for example WorldGuard with FastAsyncWorldEdit. With WorldEdit, WorldGuard runs in parallel. `/polyphony plugin <name>` shows the mode of a plugin.
+
 ### For plugin developers
 
 If your plugin supports Folia, mark it with `folia-supported: true`. It then skips compatibility mode completely.

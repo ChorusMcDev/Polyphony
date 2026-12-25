@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Plugins that support Folia but need one that does not now run in compatibility mode together with it. WorldGuard did not start with FastAsyncWorldEdit, so regions were not protected.
+
 ## 0.1.1
 
 > **Beta, not production ready.** Try it on a test server with a copy of your world, and keep backups. Do not use it on a live server yet.

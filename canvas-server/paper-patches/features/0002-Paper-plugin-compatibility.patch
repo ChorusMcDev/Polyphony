@@ -530,6 +530,23 @@ index 113b858e507326a6ebbc4d9b1658fed3cd16b86c..d9176ccff1e8c566c5893c7873abea0c
              throw new UnsupportedOperationException("Unsupported in region threading");
          }
          // Canvas end - region threading
+diff --git a/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java b/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
+index 5741a60faba70da485053599c9370f0e27e868f4..a1fbe448a9040c11339cad00f5c685415885160f 100644
+--- a/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
++++ b/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
+@@ -112,6 +112,12 @@ public class PluginInitializerManager {
+         java.util.List<Path> dirs = ((java.util.List<File>) optionSet.valuesOf("add-plugin-dir")).stream().map(File::toPath).toList();
+         dirs.forEach(pluginDir -> io.papermc.paper.plugin.util.EntrypointUtil.registerProvidersFromSource(io.papermc.paper.plugin.provider.source.DirectoryProviderSource.INSTANCE_NO_CREATE, pluginDir));
+ 
++        // Compat start - before any plugin is made
++        final java.util.List<io.papermc.paper.plugin.configuration.PluginMeta> metas = new java.util.ArrayList<>();
++        LaunchEntryPointHandler.INSTANCE.get(io.papermc.paper.plugin.entrypoint.Entrypoint.PLUGIN).getRegisteredProviders().forEach(provider -> metas.add(provider.getMeta()));
++        io.canvasmc.canvas.compat.LegacyPlugins.resolve(metas);
++        // Compat end
++
+         final Set<String> paperPluginNames = new TreeSet<>();
+         final Set<String> legacyPluginNames = new TreeSet<>();
+         LaunchEntryPointHandler.INSTANCE.getStorage().forEach((entrypoint, providerStorage) -> {
 diff --git a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
 index f7e2c815e34a30770ec8f923ae161c63c8d41e28..a6cf7831fb5848eea274e48b22980b41476bc280 100644
 --- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
@@ -772,6 +789,18 @@ index 9146f18a6a8ecfb3a3580f15df6d917deec8a903..b4805446e6bb286b1b620bcc14fbdec0
              } catch (final Throwable ex) {
                  throw new RuntimeException("Could not run '%s' lifecycle event handler from %s".formatted(lifecycleEventType.name(), registeredHandler.owner().getPluginMeta().getDisplayName()), ex);
              } finally {
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/MultiRuntimePluginProviderStorage.java b/src/main/java/io/papermc/paper/plugin/manager/MultiRuntimePluginProviderStorage.java
+index d681222f355af5c4c26f35aaba484a393aee41c6..ed2e12c670365f37f16330cf4df38e06ec90aa87 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/MultiRuntimePluginProviderStorage.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/MultiRuntimePluginProviderStorage.java
+@@ -31,6 +31,7 @@ public class MultiRuntimePluginProviderStorage extends ServerPluginProviderStora
+             LOGGER.warn("Skipping loading of paper plugin requested from SimplePluginManager.");
+             return;
+         }
++        io.canvasmc.canvas.compat.LegacyPlugins.resolve(List.of(provider.getMeta())); // Compat
+         super.register(provider);
+         /*
+         Register the provider into the server entrypoint, this allows it to show in /plugins correctly. Generally it might be better in the future to make a separate storage,
 diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..695200710118c067ccbc1ac1ccb522f99208070b 100644
 --- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
@@ -1158,10 +1187,10 @@ index 58571a07c0cdc6c74ef46005c45ad4077046a9bf..3677771954b12df723899f50a93d4684
          }
          // Folia end - block plugins not marked as supported
 diff --git a/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java b/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java
-index cb9b13522a976b82bcb71cef486f11f4172e3e99..866c019c00752d5f23317589b9b956f62efe3f5b 100644
+index cb9b13522a976b82bcb71cef486f11f4172e3e99..3ee348f7aede21160ab9ea180d4c7fe629847d28 100644
 --- a/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java
 +++ b/src/main/java/io/papermc/paper/plugin/storage/ServerPluginProviderStorage.java
-@@ -56,7 +56,13 @@ public class ServerPluginProviderStorage extends ConfiguredProviderStorage<JavaP
+@@ -56,7 +56,18 @@ public class ServerPluginProviderStorage extends ConfiguredProviderStorage<JavaP
      public void processProvided(PluginProvider<JavaPlugin> provider, JavaPlugin provided) {
          try {
              provided.getLogger().info(String.format("Loading server plugin %s", provided.getPluginMeta().getDisplayName()));
@@ -1169,7 +1198,12 @@ index cb9b13522a976b82bcb71cef486f11f4172e3e99..866c019c00752d5f23317589b9b956f6
 +            // Compat start
 +            io.canvasmc.canvas.compat.LegacyPlugins.register(provided);
 +            if (io.canvasmc.canvas.compat.LegacyPlugins.isLegacy(provided.getPluginMeta())) {
-+                io.canvasmc.canvas.GlobalConfiguration.LOGGER.info("{} is not marked folia-supported, running it in compatibility mode", provided.getPluginMeta().getDisplayName());
++                final String needed = io.canvasmc.canvas.compat.LegacyPlugins.needed(provided.getPluginMeta());
++                if (needed == null) {
++                    io.canvasmc.canvas.GlobalConfiguration.LOGGER.info("{} is not marked folia-supported, running it in compatibility mode", provided.getPluginMeta().getDisplayName());
++                } else {
++                    io.canvasmc.canvas.GlobalConfiguration.LOGGER.info("{} needs {}, which is not marked folia-supported, running both in compatibility mode", provided.getPluginMeta().getDisplayName(), needed);
++                }
 +            }
 +            io.canvasmc.canvas.compat.LegacyCallbacks.run(provided, provided::onLoad);
 +            // Compat end

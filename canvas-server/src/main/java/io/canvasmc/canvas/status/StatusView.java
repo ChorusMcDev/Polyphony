@@ -402,6 +402,10 @@ public final class StatusView {
                 return lines;
             }
             lines.add(line(label("Runs: "), value("through the compatibility layer"), text(", like on a server with one main thread")));
+            final String needed = LegacyPlugins.needed(plugin.getPluginMeta());
+            if (needed != null) {
+                lines.add(line(label("Why: "), text("it supports regions, but needs " + needed + ", which does not")));
+            }
             final PauseStats.Sum mine = PauseStats.plugin(plugin.getName());
             if (mine.count() == 0L && mine.held() == 0L) {
                 lines.add(line(label("Last minute: "), text("it did nothing on the main thread")));
