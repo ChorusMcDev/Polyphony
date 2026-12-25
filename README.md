@@ -106,7 +106,11 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 | Paper compared with itself, for scale, also without them | 99.87% | 99.96% |
 
 - Two numbers are two runs. "Expected differences" also covers our extra commands, ids that change on every start, results that are a tick or two apart, and calls from background threads that work here but not on Paper, or do what Paper does on its main thread. Each of them is only left out after a check of its own.
-- We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. In the first full run, 160 of 9,295 test steps gave a different result. We went through them, fixed the real bugs and ran most of the affected groups again. What we saw there afterwards was random values, their order or timing, and one differently worded Java error.
+- We also ran about 1,500 popular plugins on both servers, in groups of about eight, with their commands, tab completions and some player actions. More than 1,200 started, and those were the same ones on both servers. The others started on neither, for example because they need another plugin or internet access. 98.5% of 39,487 test steps gave the same result. We looked at what appeared on only one server: apart from the exceptions below, it was random values, order and timing.
+- Known exceptions: LagXpert takes Polyphony for Folia and does not show the tick time. OmniAntiCheat's `/stp` command hangs on both servers.
+- This is an automatic test, not a promise that every feature of these plugins works.
+- Functions of data packs only run while a plugin without Folia support is loaded. Functions that run every tick briefly pause all regions every tick.
+- Plugins in compatibility mode see the server name "Paper", because some refuse to run on servers they do not know. Their statistics count the server as Paper.
 - The speed was measured on builds from before 0.1.0. On another, faster machine, later changes raised the crowded result from 11.3 and 11.4 to 11.9 and 12.0 TPS.
 - The API methods were measured on 0.1.1 before its last fix, which only changes how plugins load their libraries. For the last build before 0.1.0 it was 99.8% on the main thread and 99.5% on background threads, with a less exact list of expected differences.
 - Plugins that reach deep into server internals or load code in unusual ways can still fail.
