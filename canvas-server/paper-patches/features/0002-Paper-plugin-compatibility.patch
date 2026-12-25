@@ -531,7 +531,7 @@ index 113b858e507326a6ebbc4d9b1658fed3cd16b86c..d9176ccff1e8c566c5893c7873abea0c
          }
          // Canvas end - region threading
 diff --git a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
-index f7e2c815e34a30770ec8f923ae161c63c8d41e28..658fbadeba86f5238c2800e92e7a508e7e17a78e 100644
+index f7e2c815e34a30770ec8f923ae161c63c8d41e28..a6cf7831fb5848eea274e48b22980b41476bc280 100644
 --- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
 +++ b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/BytecodeModifyingURLClassLoader.java
 @@ -18,14 +18,15 @@ import org.checkerframework.checker.nullness.qual.Nullable;
@@ -590,7 +590,15 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..658fbadeba86f5238c2800e92e7a508e
      }
  
      @Override
-@@ -70,7 +91,7 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+@@ -49,6 +70,7 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+         final Class<?> result;
+         final String path = name.replace('.', '/').concat(".class");
+         final URL url = this.findResource(path);
++        this.keepOpen(url); // Compat
+         if (url != null) {
+             try {
+                 result = this.defineClass(name, url);
+@@ -70,7 +92,7 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
              String pkgname = name.substring(0, i);
              // Check if package already loaded.
              final @Nullable Manifest man = this.manifestFor(url);
@@ -599,7 +607,7 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..658fbadeba86f5238c2800e92e7a508e
              if (this.getAndVerifyPackage(pkgname, man, jarUrl) == null) {
                  try {
                      if (man != null) {
-@@ -90,16 +111,47 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+@@ -90,16 +112,89 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
              }
          }
          final byte[] bytes;
@@ -620,8 +628,45 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..658fbadeba86f5238c2800e92e7a508e
 +    // Compat start - plugins use this for their addons, which may be in folders, and may be replaced after closing the loader
 +    private final java.util.Set<java.util.jar.JarFile> opened = ConcurrentHashMap.newKeySet();
 +
++    // Java's class loader keeps its jars open, so a plugin may delete them while it still loads classes from them
++    private final Map<String, java.util.jar.JarFile> kept = new ConcurrentHashMap<>();
++    private volatile boolean closed;
++
++    /** Opens the jars that were searched to find this, all of them if it was not found. */
++    private void keepOpen(final @Nullable URL found) {
++        final String last = found != null && found.getProtocol().equals("jar") ? jarName(found) : null;
++        for (final URL url : this.getURLs()) {
++            final String name = url.toString();
++            if (this.closed) {
++                return;
++            }
++            if (url.getProtocol().equals("file") && !name.endsWith("/")) {
++                this.kept.computeIfAbsent(name, _ -> {
++                    try {
++                        return new java.util.jar.JarFile(new java.io.File(url.toURI()), true, java.util.zip.ZipFile.OPEN_READ, java.util.jar.JarFile.runtimeVersion());
++                    } catch (final IOException | java.net.URISyntaxException | IllegalArgumentException e) {
++                        return null; // missing or not a jar, Java skips it too
++                    }
++                });
++            }
++            if (name.equals(last)) {
++                return;
++            }
++        }
++    }
++
++    private java.util.jar.@Nullable JarFile kept(final JarURLConnection connection) {
++        return this.kept.get(connection.getJarFileURL().toString());
++    }
++
 +    private InputStream open(final URL url) throws IOException {
 +        final java.net.URLConnection connection = url.openConnection();
++        if (connection instanceof JarURLConnection jar && this.kept(jar) instanceof java.util.jar.JarFile file) {
++            final java.util.zip.ZipEntry entry = file.getEntry(jar.getEntryName());
++            if (entry != null) {
++                return file.getInputStream(entry);
++            }
++        }
 +        final InputStream stream = connection.getInputStream();
 +        if (connection instanceof JarURLConnection jar) {
 +            this.opened.add(jar.getJarFile());
@@ -631,7 +676,12 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..658fbadeba86f5238c2800e92e7a508e
 +
 +    @Override
 +    public void close() throws IOException {
++        this.closed = true;
 +        super.close();
++        for (final java.util.jar.JarFile jar : this.kept.values()) {
++            jar.close();
++        }
++        this.kept.clear();
 +        for (final java.util.jar.JarFile jar : this.opened) {
 +            jar.close();
 +        }
@@ -650,6 +700,19 @@ index f7e2c815e34a30770ec8f923ae161c63c8d41e28..658fbadeba86f5238c2800e92e7a508e
      private Package getAndVerifyPackage(
          String pkgname,
          Manifest man, URL url
+@@ -146,7 +241,11 @@ public final class BytecodeModifyingURLClassLoader extends URLClassLoader {
+             try {
+                 final Object computedManifest = this.manifests.computeIfAbsent(jarName(url), _ -> {
+                     try {
+-                        final Manifest m = ((JarURLConnection) url.openConnection()).getManifest();
++                        // Compat start
++                        final JarURLConnection connection = (JarURLConnection) url.openConnection();
++                        final java.util.jar.JarFile file = this.kept(connection);
++                        final Manifest m = file != null ? file.getManifest() : connection.getManifest();
++                        // Compat end
+                         return requireNonNullElse(m, MISSING_MANIFEST);
+                     } catch (final IOException e) {
+                         throw new UncheckedIOException(e);
 diff --git a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperPluginClassLoader.java b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperPluginClassLoader.java
 index 18401ede9cd1fc7094c6b74859929938e01795ca..e7e477b1a090a267a6cbf6a4b56bfd162c5e724b 100644
 --- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperPluginClassLoader.java
@@ -1830,10 +1893,10 @@ index 67bd30df251b42e35b13e9929a20bd4fb06b6436..5be3209941ebb51653481fc66fc80a94
              stack = Ingredient.of(((RecipeChoice.MaterialChoice) bukkit).getChoices().stream().map(CraftItemType::bukkitToMinecraft));
          } else if (bukkit instanceof RecipeChoice.ExactChoice) {
 diff --git a/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java b/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java
-index 95ad79aadf965320d9d99b25f7baf4b52627ad1e..7f39876ac52241706ca8527e2bc3adb6e1860402 100644
+index 040d2cbb6e9a732fecebddd91d431b213fead0e8..98e5700c875e0afa040cf225365818f757413693 100644
 --- a/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java
 +++ b/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java
-@@ -176,6 +176,12 @@ public final class CraftMapView implements MapView {
+@@ -186,6 +186,12 @@ public final class CraftMapView implements MapView {
      }
  
      public RenderData render(CraftPlayer player) {

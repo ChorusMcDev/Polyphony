@@ -5,10 +5,11 @@
 > **In testing, not production ready.** Try it with a copy of your world, not on a live server.
 
 - Shapeless recipes work like on Paper again. Recipes whose ingredients overlap could fail depending on where the items lay.
+- Plugins that delete their downloaded libraries after loading them, such as AxGraves, AxTrade and AxVaults, no longer fail to load.
 - `/tps all` no longer shows empty headings when no chunks are loaded.
 - `/version` tells you whether there is a newer Polyphony release.
 - Updated to the newest Canvas for 26.3, with its Paper updates. The locator bar no longer shows players who left the world.
-- Checked again against Paper: 99.9% of the 13,451 public API methods behave the same on the main thread and on background threads, without expected differences. Paper compared with itself gets the same.
+- Checked again against Paper: about 99.9% of the 13,451 public API methods behave the same on the main thread and on background threads, without expected differences. Paper compared with itself gets about the same.
 - New, off by default: `lag-relief` in the world settings. A region that cannot keep up lowers its view and simulation distance, spawns fewer mobs or updates far mobs less often, until it is calm again. Mobs that plugins spawned are left alone. With 100 players in one overloaded region, the TPS went from 12 to 20 in our test. [Recommended](https://github.com/ChorusMcDev/Polyphony/blob/main/DOCS.md#recommended-lag-relief) if many players gather in one place.
 
 ## 0.1.0

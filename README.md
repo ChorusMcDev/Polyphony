@@ -101,14 +101,14 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 
 | Paper's public API methods (13,451, all tested) that behave the same | Main thread | Background threads |
 |---|---:|---:|
-| Everything counted | 99.59% and 99.54% | 98.96% and 98.93% |
-| Without expected differences, such as the server's name or random results | 99.97% and 99.92% | 99.89% and 99.92% |
+| Everything counted | 99.50% and 99.56% | 98.89% and 98.89% |
+| Without expected differences, such as the server's name or random results | 99.91% and 99.93% | 99.87% and 99.85% |
 | Paper compared with itself, for scale, also without them | 99.87% | 99.96% |
 
 - Two numbers are two runs. "Expected differences" also covers our extra commands, ids that change on every start, results that are a tick or two apart, and calls from background threads that work here but not on Paper, or do what Paper does on its main thread. Each of them is only left out after a check of its own.
 - We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. In the first full run, 160 of 9,295 test steps gave a different result. We went through them, fixed the real bugs and ran most of the affected groups again. What we saw there afterwards was random values, their order or timing, and one differently worded Java error.
 - The speed was measured on builds from before 0.1.0. On another, faster machine, later changes raised the crowded result from 11.3 and 11.4 to 11.9 and 12.0 TPS.
-- The API methods were measured on a build shortly before 0.1.1, which since then only got the display of lag relief in the commands. For the last build before 0.1.0 it was 99.8% on the main thread and 99.5% on background threads, with a less exact list of expected differences.
+- The API methods were measured on 0.1.1 before its last fix, which only changes how plugins load their libraries. For the last build before 0.1.0 it was 99.8% on the main thread and 99.5% on background threads, with a less exact list of expected differences.
 - Plugins that reach deep into server internals or load code in unusual ways can still fail.
 
 ### Which one should you use?

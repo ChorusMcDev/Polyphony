@@ -2667,7 +2667,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
  
          @Override
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c81067454929979f37211 100644
+index f863eb75e67705e220bc84de3e54065d990613f0..025201f69637ca9e3b3e867210357e521e9fa032 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -687,12 +687,12 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -2724,7 +2724,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
      public void doTick() {
          try {
              if (this.valid && (!this.isSpectator() || !this.touchingUnloadedChunk())) { // Paper - don't tick dead players that are not in the world currently (pending respawn)
-@@ -1394,7 +1415,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1395,7 +1416,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          // this.gameEvent(GameEvent.ENTITY_DIE); // Paper - move below event cancellation check
          boolean showDeathMessage = this.level().getGameRules().get(GameRules.SHOW_DEATH_MESSAGES);
          // CraftBukkit start - fire PlayerDeathEvent
@@ -2733,7 +2733,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
              return;
          }
          List<DefaultDrop> loot = new java.util.ArrayList<>(this.getInventory().getContainerSize()); // Paper - Restore vanilla drops behavior
-@@ -1886,6 +1907,16 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1887,6 +1908,16 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
                  reason
              );
              respawnEvent.callEvent();
@@ -2750,7 +2750,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
  
              final java.util.concurrent.atomic.AtomicReference<org.bukkit.Location> spawnLocAtomic = new java.util.concurrent.atomic.AtomicReference<>();
              final Runnable finalize = () -> {
-@@ -1935,6 +1966,17 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1936,6 +1967,17 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
                      }
                      // Canvas start - region threading
  
@@ -2768,7 +2768,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
                      new io.canvasmc.canvas.event.PlayerPostRespawnAsyncEvent(
                          ServerPlayer.this.getBukkitEntity(),
                          spawnLoc,
-@@ -2294,9 +2336,20 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2295,9 +2337,20 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
      @Override
      public @Nullable ServerPlayer teleport(TeleportTransition transition) { // Paper - make non-final
          // Folia start - region threading
@@ -2790,7 +2790,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
          // Folia end - region threading
          if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
          if (this.isRemoved()) {
-@@ -2339,8 +2392,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2340,8 +2393,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          }
  
          if (newLevel.dimension() == lastDimension) {
@@ -2806,7 +2806,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
              transition.postTeleportTransition().onTransition(this);
              return this;
          }
-@@ -2353,6 +2411,11 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2354,6 +2412,11 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          PlayerList playerList = this.server.getPlayerList();
          playerList.sendPlayerPermissionLevel(this);
          this.portalProcess = null; // SPIGOT-7785: there is no need to carry this over as it contains the old world/location and we might run into trouble if there is a portal in the same spot in both worlds
@@ -2818,7 +2818,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
          oldLevel.removePlayerImmediately(this, Entity.RemovalReason.CHANGED_DIMENSION);
          this.unsetRemoved();
          if (oldLevelTypeKey == net.minecraft.world.level.dimension.LevelStem.OVERWORLD && newLevel.getTypeKey() == net.minecraft.world.level.dimension.LevelStem.NETHER) { // CraftBukkit - empty to fall through to null to event
-@@ -2362,6 +2425,11 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2363,6 +2426,11 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          this.setServerLevel(newLevel);
          this.connection.internalTeleport(PositionMoveRotation.of(transition), transition.relatives()); // CraftBukkit - use internal teleport without event
          this.connection.resetPosition();
@@ -2830,7 +2830,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
          newLevel.addDuringTeleport(this);
          this.triggerDimensionChangeTriggers(oldLevel);
          this.stopUsingItem();
-@@ -2378,6 +2446,11 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2379,6 +2447,11 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          // CraftBukkit start
          org.bukkit.event.player.PlayerChangedWorldEvent changeEvent = new org.bukkit.event.player.PlayerChangedWorldEvent(this.getBukkitEntity(), oldLevel.getWorld());
          this.level().getCraftServer().getPluginManager().callEvent(changeEvent);
@@ -2842,7 +2842,7 @@ index 8212f956a80bb7ca5d39b55278b402d051c09802..bb828813f77852a88a1c810674549299
          // CraftBukkit end
          // Paper start - Reset shield blocking on dimension change
          if (this.isBlocking()) {
-@@ -3375,6 +3448,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -3376,6 +3449,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          // use the task scheduler, as we don't know where the caller is invoking from
          if (this != cameraFinal) {
              this.getBukkitEntity().taskScheduler.scheduleOrExecute((final ServerPlayer newPlayer) -> { // Canvas - region threading
