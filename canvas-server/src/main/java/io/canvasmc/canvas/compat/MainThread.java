@@ -604,7 +604,8 @@ public final class MainThread {
         }
         for (final StackTraceElement frame : thread.getStackTrace()) {
             final String name = frame.getClassName();
-            if (!name.startsWith("java.") && !name.startsWith("jdk.") && !name.startsWith("sun.")) {
+            // Internals only stands in for what the plugin called, such as Thread.join
+            if (!name.startsWith("java.") && !name.startsWith("jdk.") && !name.startsWith("sun.") && !name.equals(Internals.class.getName())) {
                 // waiting inside the server, for a chunk for example, ends by itself and must not be disturbed
                 return !name.startsWith("net.minecraft.") && !name.startsWith("ca.spottedleaf.") && !name.startsWith("io.canvasmc.") && !CallSites.isApi(name);
             }

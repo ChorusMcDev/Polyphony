@@ -99,6 +99,13 @@ public final class Internals {
         }
     }
 
+    public static void join(final Thread thread, final long millis, final int nanos) throws InterruptedException {
+        if (millis < 0L || nanos < 0 || nanos > 999999) {
+            throw new IllegalArgumentException("timeout out of range");
+        }
+        join(thread, nanos > 0 && millis < Long.MAX_VALUE ? millis + 1L : millis);
+    }
+
     public static boolean join(final Thread thread, final java.time.Duration time) throws InterruptedException {
         join(thread, Math.max(1L, time.toMillis()));
         return !isAlive(thread);
