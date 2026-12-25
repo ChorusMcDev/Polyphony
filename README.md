@@ -24,7 +24,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 - **Keeps your plugins:** plugins without Folia support run in compatibility mode, without changes to the plugin
 - **Full speed for Folia plugins:** they skip the compatibility layer and run in parallel
 - **Tested against Paper:** all 13,451 public API methods are run on both servers and compared
-- **Help for crowded places:** optional [lag relief](DOCS.md#recommended-lag-relief) took one overloaded region from 12 to 20 TPS. Off by default, after 0.1.0
+- **Help for crowded places:** optional [lag relief](DOCS.md#recommended-lag-relief) took one overloaded region from 12 to 20 TPS. Off by default, since 0.1.1
 - **Old clients:** 1.8.8, 1.12.2 and 1.21.4 tested through ViaVersion, ViaBackwards and ViaRewind
 
 ## Quick start
@@ -34,7 +34,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 3. Start it:
 
 ```bash
-java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.0.jar nogui
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.1.jar nogui
 ```
 
 The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
@@ -43,7 +43,7 @@ Settings, commands and what compatibility mode does are explained in [DOCS.md](D
 > [!TIP]
 > Do many of your players gather in one place? Turn on [lag relief](DOCS.md#recommended-lag-relief). It is the setting that helps most there.
 
-To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.0.jar --repo ChorusMcDev/Polyphony`.
+To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.1.jar --repo ChorusMcDev/Polyphony`.
 
 ## Comparison
 
@@ -108,7 +108,7 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 - Two numbers are two runs. "Expected differences" also covers our extra commands, ids that change on every start, results that are a tick or two apart, and calls from background threads that work here but not on Paper, or do what Paper does on its main thread. Each of them is only left out after a check of its own.
 - We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. In the first full run, 160 of 9,295 test steps gave a different result. We went through them, fixed the real bugs and ran most of the affected groups again. What we saw there afterwards was random values, their order or timing, and one differently worded Java error.
 - The speed was measured on builds from before 0.1.0. On another, faster machine, later changes raised the crowded result from 11.3 and 11.4 to 11.9 and 12.0 TPS.
-- The API methods were measured on a build from after 0.1.0. For the last build before 0.1.0 it was 99.8% on the main thread and 99.5% on background threads, with a less exact list of expected differences.
+- The API methods were measured on a build shortly before 0.1.1, which since then only got the display of lag relief in the commands. For the last build before 0.1.0 it was 99.8% on the main thread and 99.5% on background threads, with a less exact list of expected differences.
 - Plugins that reach deep into server internals or load code in unusual ways can still fail.
 
 ### Which one should you use?

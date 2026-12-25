@@ -31,7 +31,7 @@ Permissions are named `polyphony.command.<name>`.
 
 ## Recommended: lag relief
 
-*Comes after 0.1.0, so 0.1.0 does not have it yet.*
+*Since 0.1.1.*
 
 A region can only use one thread, so many players in one place can overload it. Lag relief lets such a region do less until it has caught up.
 **We recommend turning it on if you have crowded places**, such as a spawn, an event or a big farm. In `config/polyphony-worlds.yml`:
