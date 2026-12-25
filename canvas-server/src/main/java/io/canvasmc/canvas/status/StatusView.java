@@ -1,5 +1,6 @@
 package io.canvasmc.canvas.status;
 
+import io.canvasmc.canvas.region.LagRelief;
 import ca.spottedleaf.moonrise.patches.chunk_system.scheduling.task.ChunkFullTask;
 import io.canvasmc.canvas.compat.LegacyPlugins;
 import io.canvasmc.canvas.compat.PauseStats;
@@ -108,6 +109,10 @@ public final class StatusView {
                 for (final Region region : numbers.regions().subList(0, Math.min(WORST + 2, numbers.regions().size()))) {
                     lines.add(worst(sender, numbers, region, "  "));
                 }
+                final long relieved = numbers.regions().stream().filter(region -> region.relief() > 0).count();
+                if (relieved > 0) {
+                    lines.add(line(label("Lag relief: "), text("at work in "), count((int) relieved, "region")));
+                }
                 lines.add(label("Worlds"));
                 for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
                     final List<Region> regions = numbers.regions().stream().filter(region -> region.level() == level).toList();
@@ -151,6 +156,9 @@ public final class StatusView {
             }
             lines.add(line(label("Busy: "), percent(region.load(), 0.8, 1.0), text(" of the time")));
             lines.add(line(label("Has "), count(region.players(), "player"), text(", "), entities(region.entities()), text(", "), count(region.chunks(), "chunk")));
+            if (region.relief() > 0) {
+                lines.add(line(label("Lag relief: "), text("level "), value(String.valueOf(region.relief())), text(" of " + LagRelief.MOST + ", see lag-relief in the world settings")));
+            }
             return lines;
         });
     }

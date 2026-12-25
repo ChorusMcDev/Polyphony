@@ -431,6 +431,34 @@ index 9c49bb7fb8c3ca4b62e73dcfca2669971defb181..dcc872a84cc8cc3a7e79d80a92e9efe5
  
          return Command.SINGLE_SUCCESS;
      }
+diff --git a/src/main/java/io/papermc/paper/command/PaperVersionCommand.java b/src/main/java/io/papermc/paper/command/PaperVersionCommand.java
+index 1df07aa472e63fc045e04b1fa169a61b516a2cd3..2428941307e62be800b06ebddbbb64e9f29e04ae 100644
+--- a/src/main/java/io/papermc/paper/command/PaperVersionCommand.java
++++ b/src/main/java/io/papermc/paper/command/PaperVersionCommand.java
+@@ -164,6 +164,12 @@ public class PaperVersionCommand {
+ 
+     private CompletableFuture<ComputedVersion> fetchVersionMessage() {
+        return CompletableFuture.supplyAsync(() -> {
++           // Compat start - ask for updates only once
++           final Component full = this.versionFetcher.getFullOutMessage();
++           if (full != null) {
++               return new ComputedVersion(full, System.currentTimeMillis());
++           }
++           // Compat end
+            final Component message = Component.textOfChildren(
+                Component.text(Bukkit.getVersionMessage(), NamedTextColor.WHITE),
+                Component.newline(),
+@@ -173,9 +179,8 @@ public class PaperVersionCommand {
+            // Canvas start - improve version command
+            final Component bukkitComponent = message.hoverEvent(Component.translatable("chat.copy.click", NamedTextColor.WHITE))
+                .clickEvent(ClickEvent.copyToClipboard(PlainTextComponentSerializer.plainText().serialize(message)));
+-           final Component versionFetcherComponent = this.versionFetcher.getFullOutMessage();
+            return new ComputedVersion(
+-               versionFetcherComponent == null ? bukkitComponent : versionFetcherComponent,
++               bukkitComponent,
+            // Canvas end - improve version command
+                System.currentTimeMillis()
+            );
 diff --git a/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java b/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java
 index 3ab8dbf2768a4ef8fb53af6f5431f7f6afe6d168..458c49ac9a2ca9aa589d0bbf9438d39d4965af7e 100644
 --- a/src/main/java/io/papermc/paper/command/subcommands/HeapDumpCommand.java

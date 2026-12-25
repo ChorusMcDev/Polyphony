@@ -583,6 +583,44 @@ public class WorldConfig extends Part {
     public boolean cactusCheckSurvivalBeforeGrowth = false;
     public boolean enableSuffocationOptimization = false;
 
+    {
+        option("lagRelief")
+            .docs(
+                "What a region does without while it lags. It goes step by step, and back to normal once the region",
+                "has been calm for a while. All of this changes gameplay a little, so it is off by default.",
+                "Regions that keep up are never changed"
+            );
+    }
+
+    public LagRelief lagRelief = new LagRelief();
+    public static class LagRelief extends Part {
+
+        {
+            option("startAboveMspt")
+                .docs("A region lags when its ticks take longer than this on average, in milliseconds. 50 is the limit for 20 TPS");
+            option("lowerDistances")
+                .docs(
+                    "Lowers the simulation and view distance of the players in it. Groups of players that are only joined",
+                    "by the loaded chunks between them can then split into regions of their own"
+                );
+            option("leastSimulationDistance").docs("\"lower-distances\" never goes below this simulation distance");
+            option("leastViewDistance").docs("\"lower-distances\" never goes below this view distance");
+            option("fewerMobSpawns").docs("Lowers the mob caps, down to half. Mobs that are already there stay");
+            option("fewerMobUpdates")
+                .docs("Shrinks the entity activation ranges of spigot.yml, down to half, so that mobs further away from players do less");
+            option("includePluginMobs")
+                .docs("Whether \"fewer-mob-updates\" also applies to mobs that a plugin spawned, such as MythicMobs bosses");
+        }
+
+        public double startAboveMspt = 45.0D;
+        public boolean lowerDistances = false;
+        public int leastSimulationDistance = 4;
+        public int leastViewDistance = 5;
+        public boolean fewerMobSpawns = false;
+        public boolean fewerMobUpdates = false;
+        public boolean includePluginMobs = false;
+    }
+
     public Redstone redstone = new Redstone();
     public static class Redstone extends Part {
 

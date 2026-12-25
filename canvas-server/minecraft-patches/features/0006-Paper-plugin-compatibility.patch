@@ -90,10 +90,35 @@ index 6ab2199b7826f5bb070f7a7959622b99b4ac9d8b..bcc88b78911972cd5966381f22fc9f00
          this.checkThread(entity, "Cannot move entity off-main");
  
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
-index fad788a6541a7e9edd42f699d2968897d446a353..21943143d382468021005b71a342a95b048bf71e 100644
+index fad788a6541a7e9edd42f699d2968897d446a353..52bc2d6ce0314e251b5dff660b8b3d1feb987b7b 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
-@@ -453,6 +453,17 @@ public final class RegionizedPlayerChunkLoader {
+@@ -306,18 +306,24 @@ public final class RegionizedPlayerChunkLoader {
+     public void tick() {
+         TickThread.ensureTickThread("Cannot tick player chunk loader async");
+         long currTime = System.nanoTime();
++        // Compat start - players in a region that lags may see less far
++        final io.canvasmc.canvas.WorldConfig.LagRelief config = this.world.canvasConfig().lagRelief;
++        final int relief = config.lowerDistances ? this.world.getCurrentWorldData().getCanvasWorldData().lagRelief.level() : 0;
++        // Compat end
+         for (final ServerPlayer player : new java.util.ArrayList<>(this.world.getLocalPlayers())) { // Folia - region threading
+             final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
+             if (loader == null || loader.removed || loader.world != this.world) {
+                 // not our problem anymore
+                 continue;
+             }
++            loader.compat$relief = relief; // Compat
+             loader.update(); // can't invoke plugin logic
+             loader.updateQueues(currTime);
+         }
+     }
+ 
+     public static final class PlayerChunkLoaderData {
++        private int compat$relief; // Compat
+ 
+         private static final AtomicLong ID_GENERATOR = new AtomicLong();
+         private final long id = ID_GENERATOR.incrementAndGet();
+@@ -453,6 +459,17 @@ public final class RegionizedPlayerChunkLoader {
          }
  
          private void sendUnloadChunkRaw(final int chunkX, final int chunkZ) {
@@ -111,7 +136,28 @@ index fad788a6541a7e9edd42f699d2968897d446a353..21943143d382468021005b71a342a95b
              PlatformHooks.get().onChunkUnWatch(this.world, new ChunkPos(chunkX, chunkZ), this.player);
              // Note: Check PlayerChunkSender#dropChunk for other logic
              // Note: drop isAlive() check so that chunks properly unload client-side when the player dies
-@@ -961,6 +972,13 @@ public final class RegionizedPlayerChunkLoader {
+@@ -926,12 +943,17 @@ public final class RegionizedPlayerChunkLoader {
+             final ViewDistances playerDistances = ((ChunkSystemServerPlayer)this.player).moonrise$getViewDistanceHolder().getViewDistances();
+             final ViewDistances worldDistances = ((ChunkSystemServerLevel)this.world).moonrise$getViewDistanceHolder().getViewDistances();
+ 
+-            final int tickViewDistance = getTickDistance(
++            // Compat start - lag relief
++            final io.canvasmc.canvas.WorldConfig.LagRelief relief = this.world.canvasConfig().lagRelief;
++            final int tickViewDistance = io.canvasmc.canvas.region.LagRelief.lower(getTickDistance(
+                     playerDistances.tickViewDistance, worldDistances.tickViewDistance,
+                     playerDistances.loadViewDistance, worldDistances.loadViewDistance
+-            );
++            ), relief.leastSimulationDistance, this.compat$relief);
++            // Compat end
+             // load view cannot be less-than tick view + 1
+-            final int loadViewDistance = getLoadViewDistance(tickViewDistance, playerDistances.loadViewDistance, worldDistances.loadViewDistance);
++            // Compat - lag relief
++            final int loadViewDistance = Math.max(tickViewDistance + 1, io.canvasmc.canvas.region.LagRelief.lower(
++                getLoadViewDistance(tickViewDistance, playerDistances.loadViewDistance, worldDistances.loadViewDistance), relief.leastViewDistance + 1, this.compat$relief));
+             // send view cannot be greater-than load view
+             final int clientViewDistance = getClientViewDistance(this.player);
+             final int sendViewDistance = getSendViewDistance(loadViewDistance, clientViewDistance, playerDistances.sendViewDistance, worldDistances.sendViewDistance);
+@@ -961,6 +983,13 @@ public final class RegionizedPlayerChunkLoader {
                  return;
              }
  
@@ -381,6 +427,41 @@ index 558295060366f2590b3ebbdbfc53604d5d3fab2b..235cf15d209db2b165f6690439f5d0f4
       *
       * @param node
       *     the node arg
+diff --git a/io/canvasmc/canvas/threadedregions/CanvasRegionizedWorldData.java b/io/canvasmc/canvas/threadedregions/CanvasRegionizedWorldData.java
+index b59ec06ef2a75174a4dcd1ba99f98d132e48cb1e..0c974c7faceb1963695b1c7f6540ac629a5dd742 100644
+--- a/io/canvasmc/canvas/threadedregions/CanvasRegionizedWorldData.java
++++ b/io/canvasmc/canvas/threadedregions/CanvasRegionizedWorldData.java
+@@ -30,7 +30,7 @@ public class CanvasRegionizedWorldData {
+                 final CanvasRegionizedWorldData into,
+                 final long fromTickOffset
+             ) {
+-                // no-op currently
++                into.lagRelief.takeOver(from.lagRelief); // Compat
+             }
+ 
+             @Override
+@@ -40,7 +40,11 @@ public class CanvasRegionizedWorldData {
+                 final Long2ReferenceOpenHashMap<CanvasRegionizedWorldData> regionToData,
+                 final ReferenceOpenHashSet<CanvasRegionizedWorldData> dataSet
+             ) {
+-                // no-op currently
++                // Compat start
++                for (final CanvasRegionizedWorldData into : dataSet) {
++                    into.lagRelief.takeOver(from.lagRelief);
++                }
++                // Compat end
+             }
+         }
+     );
+@@ -60,6 +64,8 @@ public class CanvasRegionizedWorldData {
+     public LongSet slopeDistanceCacheVisited = new LongOpenHashSet(512);
+     public FlowingFluid.SlopeDistanceNodeDeque slopeDistanceCacheQueue = new FlowingFluid.SlopeDistanceNodeDeque();
+ 
++    public final io.canvasmc.canvas.region.LagRelief lagRelief = new io.canvasmc.canvas.region.LagRelief(System.nanoTime()); // Compat
++
+     public long projectilesLoadedTick = 0;
+     public long projectilesLoadedThisTick = 0;
+ 
 diff --git a/io/canvasmc/canvas/threadedregions/ScheduledHandleTickState.java b/io/canvasmc/canvas/threadedregions/ScheduledHandleTickState.java
 index 999f985053020769c71c558c256fd9198487fbe9..93fc3c6e8e3d2031d7c0999a040cb3136b8b79d7 100644
 --- a/io/canvasmc/canvas/threadedregions/ScheduledHandleTickState.java
@@ -594,6 +675,58 @@ index 4e49ef7ad63ff4add275a798061a8bd55050af29..8f8b1ef6a8c53576ed21683a4dc644be
 +    }
 +    // Compat end
  }
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index 984bebad25a734aec1808659fe69d9e23e58a86c..975d11abfd45f245f71724b246e43f8758a98f85 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -123,6 +123,10 @@ public final class ActivationRange {
+      * @param world
+      */
+     public static void activateEntities(final Level world) {
++        // Compat start - a region that lags may let mobs further away do less
++        final net.minecraft.server.level.ServerLevel compat$level = (net.minecraft.server.level.ServerLevel) world;
++        final int relief = compat$level.canvasConfig().lagRelief.fewerMobUpdates ? compat$level.getCurrentWorldData().getCanvasWorldData().lagRelief.level() : 0;
++        // Compat end
+         final int miscActivationRange = world.spigotConfig.miscActivationRange;
+         final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
+         final int animalActivationRange = world.spigotConfig.animalActivationRange;
+@@ -165,6 +169,24 @@ public final class ActivationRange {
+             bbByType[ActivationType.FLYING_MONSTER.ordinal()] = player.getBoundingBox().inflate(flyingActivationRange, worldHeight, flyingActivationRange);
+             bbByType[ActivationType.VILLAGER.ordinal()] = player.getBoundingBox().inflate(villagerActivationRange, worldHeight, villagerActivationRange);
+             // Folia end - region threading
++            // Compat start - a region that lags may let mobs further away do less
++            AABB[] compat$near = bbByType;
++            if (relief != 0) {
++                final int[] ranges = new int[bbByType.length];
++                ranges[ActivationType.MISC.ordinal()] = miscActivationRange;
++                ranges[ActivationType.RAIDER.ordinal()] = raiderActivationRange;
++                ranges[ActivationType.ANIMAL.ordinal()] = animalActivationRange;
++                ranges[ActivationType.MONSTER.ordinal()] = monsterActivationRange;
++                ranges[ActivationType.WATER.ordinal()] = waterActivationRange;
++                ranges[ActivationType.FLYING_MONSTER.ordinal()] = flyingActivationRange;
++                ranges[ActivationType.VILLAGER.ordinal()] = villagerActivationRange;
++                compat$near = new AABB[ranges.length];
++                for (int i = 0; i < ranges.length; i++) {
++                    final int range = io.canvasmc.canvas.region.LagRelief.half(ranges[i], relief);
++                    compat$near[i] = player.getBoundingBox().inflate(range, worldHeight, range);
++                }
++            }
++            // Compat end
+ 
+             final java.util.List<Entity> entities = new java.util.ArrayList<>();  // Folia - region threading - bypass getEntities thread check, we perform a check on the entities later
+             ((net.minecraft.server.level.ServerLevel)world).moonrise$getEntityLookup().getEntities((Entity)null, maxBB, entities, null); // Folia - region threading - bypass getEntities thread check, we perform a check on the entities later
+@@ -179,7 +201,10 @@ public final class ActivationRange {
+                     continue;
+                 }
+ 
+-                ActivationRange.activateEntity(entity, bbByType, currentTick); // Folia & Canvas - region threading
++                // Compat start - mobs from plugins, such as bosses, keep their full range
++                final boolean full = entity.spawnReason == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CUSTOM && !compat$level.canvasConfig().lagRelief.includePluginMobs;
++                ActivationRange.activateEntity(entity, full ? bbByType : compat$near, currentTick); // Folia & Canvas - region threading
++                // Compat end
+             }
+         }
+     }
 diff --git a/io/papermc/paper/threadedregions/RegionizedData.java b/io/papermc/paper/threadedregions/RegionizedData.java
 index ccfbec958e65b8cccabd5d6421ab9de50d00bd17..678cde052d874e9497fb2e333ac436ff49aca0f1 100644
 --- a/io/papermc/paper/threadedregions/RegionizedData.java
@@ -910,7 +1043,7 @@ index 4f7fcf24563293faa7dea0eeeca64dda3dc4e071..bc03d5265a1ea8d81c2460eef28aa6d8
                  TickRegionScheduler.setTickTask(null);
                  if (this.region != null) {
 diff --git a/io/papermc/paper/threadedregions/TickRegions.java b/io/papermc/paper/threadedregions/TickRegions.java
-index 5d4ea557bd7f68c6996e4fa573ebc7e6d64b378c..6bf2b11cc66f48fab1f9c715ed317f9b5b66328d 100644
+index 5d4ea557bd7f68c6996e4fa573ebc7e6d64b378c..2d1dd9db6201feb802517b16f17fd8eb0b056166 100644
 --- a/io/papermc/paper/threadedregions/TickRegions.java
 +++ b/io/papermc/paper/threadedregions/TickRegions.java
 @@ -63,12 +63,10 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
@@ -930,7 +1063,21 @@ index 5d4ea557bd7f68c6996e4fa573ebc7e6d64b378c..6bf2b11cc66f48fab1f9c715ed317f9b
          } else {
              tickThreads = config.threads;
          }
-@@ -692,6 +690,12 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+@@ -183,6 +181,13 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+         private final AtomicInteger entityCount = new AtomicInteger();
+         private final AtomicInteger playerCount = new AtomicInteger();
+         private final AtomicInteger chunkCount = new AtomicInteger();
++        private volatile int lagRelief; // Compat
++
++        // Compat start
++        public int getLagRelief() {
++            return this.lagRelief;
++        }
++        // Compat end
+ 
+         public int getEntityCount() {
+             return this.entityCount.get();
+@@ -692,6 +697,12 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
  
          private void checkInitialSchedule() {
              if (this.getScheduledStart() == TimeUtil.DEADLINE_NOT_SET) {
@@ -943,6 +1090,19 @@ index 5d4ea557bd7f68c6996e4fa573ebc7e6d64b378c..6bf2b11cc66f48fab1f9c715ed317f9b
                  this.updateScheduledStart(System.nanoTime() + TickRegionScheduler.getTimeBetweenTicks()); // Canvas - region threading
              }
          }
+@@ -713,6 +724,12 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+             final long endTime = System.nanoTime();
+             final RegionizedWorldData regionizedWorldData = TickRegionScheduler.getCurrentRegionizedWorldData();
+ 
++            // Compat start
++            final io.canvasmc.canvas.region.LagRelief relief = regionizedWorldData.getCanvasWorldData().lagRelief;
++            relief.ticked(this.region.world.canvasConfig().lagRelief, endTime - startTime, endTime);
++            this.region.getRegionStats().lagRelief = relief.level();
++            // Compat end
++
+             // check tick time logging enabled, then start sampling
+             if (regionizedWorldData.isTickTimeLoggingEnabled()) {
+                 final long regionTickTime = endTime - startTime;
 diff --git a/io/papermc/paper/threadedregions/scheduler/FoliaRegionScheduler.java b/io/papermc/paper/threadedregions/scheduler/FoliaRegionScheduler.java
 index 37ed8e60511723472fa4152f3e34acee50004592..6be272ceebba6fd930619430990a04c57ed91c5b 100644
 --- a/io/papermc/paper/threadedregions/scheduler/FoliaRegionScheduler.java
@@ -3711,10 +3871,34 @@ index 25117aed2207f71ad1cb7fa87f5774a8a3e23776..4fb27a25b6ebbf2c536001bee1ac277e
                  }
              }
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
-index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00d6d2111d 100644
+index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..6101f01778b9a2585e5d19b93e368ace4cb4fee8 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
-@@ -136,8 +136,9 @@ public final class NaturalSpawner {
+@@ -78,7 +78,7 @@ public final class NaturalSpawner {
+             if (category == MobCategory.MISC) continue;
+             // normally we would check if the category is valid for spawn limits, however the SPAWNING_CATEGORIES
+             // array filters this for us already, so we don't need to do an extra call
+-            int rawLimit = world.getWorld().getSpawnLimit(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category));
++            int rawLimit = compat$limit(world, world.getWorld().getSpawnLimit(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category))); // Compat - lag relief
+             // we need to apply the same ratio calculation as canSpawnForCategoryGlobal
+             retVal[category.ordinal()] = rawLimit * spawnableChunkCount / NaturalSpawner.MAGIC_NUMBER;
+         }
+@@ -86,6 +86,14 @@ public final class NaturalSpawner {
+     }
+ 
+     // Canvas end - optimize natural spawning
++
++    // Compat start - a region that lags may spawn fewer mobs
++    private static int compat$limit(final ServerLevel level, final int limit) {
++        return level.canvasConfig().lagRelief.fewerMobSpawns
++            ? io.canvasmc.canvas.region.LagRelief.half(limit, level.getCurrentWorldData().getCanvasWorldData().lagRelief.level()) : limit;
++    }
++    // Compat end
++
+     public static NaturalSpawner.SpawnState createState(
+         final int spawnableChunkCount,
+         final ServerLevel level,
+@@ -136,8 +144,9 @@ public final class NaturalSpawner {
                      if (!perPlayerMobSpawning || !shouldSkipBecauseOfLimit) {
                          // only do this lookup if we aren't using per-player spawns(since we skip above), and
                          // if we are doing per-player mob spawning and not over the limit yet
@@ -3726,7 +3910,25 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
                          if (mobSpawnCost != null) {
                              spawnPotential.addCharge(entity.blockPosition(), mobSpawnCost.charge());
                          }
-@@ -311,10 +312,6 @@ public final class NaturalSpawner {
+@@ -175,7 +184,7 @@ public final class NaturalSpawner {
+             org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(mobCategory);
+             if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
+                 spawnThisTick = level.ticksPerSpawnCategory.getLong(spawnCategory) != 0 && level.getRedstoneGameTime() % level.ticksPerSpawnCategory.getLong(spawnCategory) == 0; // Folia - region threading
+-                limit = level.getWorld().getSpawnLimit(spawnCategory);
++                limit = compat$limit(level, level.getWorld().getSpawnLimit(spawnCategory)); // Compat - lag relief
+             }
+ 
+             if (!spawnThisTick || limit == 0) {
+@@ -208,7 +217,7 @@ public final class NaturalSpawner {
+                 int limit = mobCategory.getMaxInstancesPerChunk();
+                 org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(mobCategory);
+                 if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
+-                    limit = level.getWorld().getSpawnLimit(spawnCategory);
++                    limit = compat$limit(level, level.getWorld().getSpawnLimit(spawnCategory)); // Compat - lag relief
+                 }
+ 
+                 // Apply per-player limit
+@@ -311,10 +320,6 @@ public final class NaturalSpawner {
      }
      // Canvas start - optimize natural spawning
  
@@ -3737,7 +3939,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
      public static void spawnCategoryForPosition(
          final MobCategory mobCategory,
          final io.papermc.paper.threadedregions.RegionizedWorldData regionizedWorldData, // Canvas - add regionized world data
-@@ -330,11 +327,6 @@ public final class NaturalSpawner {
+@@ -330,11 +335,6 @@ public final class NaturalSpawner {
          final RandomSource fastRandom = regionizedWorldData.simpleUnsafeLocalRandom;
          final net.minecraft.world.level.border.WorldBorder border = level.getWorldBorder();
  
@@ -3749,7 +3951,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
          StructureManager structureManager = level.structureManager();
          ChunkGenerator generator = level.getChunkSource().getGenerator();
          int yStart = start.getY();
-@@ -346,8 +338,8 @@ public final class NaturalSpawner {
+@@ -346,8 +346,8 @@ public final class NaturalSpawner {
              int clusterSize = 0;
  
              for (int groupCount = 0; groupCount < 3; groupCount++) {
@@ -3760,7 +3962,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
                  int ss = 6;
                  MobSpawnSettings.SpawnerData currentSpawnData = null;
                  SpawnGroupData groupData = null;
-@@ -355,22 +347,10 @@ public final class NaturalSpawner {
+@@ -355,22 +355,10 @@ public final class NaturalSpawner {
                  int groupSize = 0;
  
                  for (int ll = 0; ll < max; ll++) {
@@ -3787,7 +3989,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
                      pos.set(x, yStart, z);
                      double xx = x + 0.5;
                      double zz = z + 0.5;
-@@ -379,9 +359,15 @@ public final class NaturalSpawner {
+@@ -379,9 +367,15 @@ public final class NaturalSpawner {
                      if (nearestPlayerDistanceSqr != -1.0) {
                      // Canvas end - cheaper nearest player check for spawning
                          if (border.isWithinBounds(pos) && isRightDistanceToPlayerAndSpawnPoint(level, chunk, pos, nearestPlayerDistanceSqr)) { // Paper - don't load chunks for mob spawn // Canvas - reduce chunk lookups
@@ -3804,7 +4006,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
                                  );
                                  if (nextSpawnData.isEmpty()) {
                                      break;
-@@ -392,7 +378,7 @@ public final class NaturalSpawner {
+@@ -392,7 +386,7 @@ public final class NaturalSpawner {
                              }
  
                              // Paper start - PreCreatureSpawnEvent
@@ -3813,7 +4015,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
                              // Paper start - per player mob count backoff
                              if (doSpawning == PreSpawnStatus.ABORT || doSpawning == PreSpawnStatus.CANCELLED) {
                                  level.getChunkSource().chunkMap.updateFailurePlayerMobTypeMap(pos.getX() >> 4, pos.getZ() >> 4, mobCategory);
-@@ -450,15 +436,14 @@ public final class NaturalSpawner {
+@@ -450,15 +444,14 @@ public final class NaturalSpawner {
      ) {
          double nearest = -1.0;
          for (final net.minecraft.server.level.ServerPlayer player : regionizedWorldData.getLocalPlayers()) {
@@ -3832,7 +4034,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
                  nearest = distance;
                  if (distance <= 576.0) {
                      // see isRightDistanceToPlayerAndSpawnPoint
-@@ -485,10 +470,8 @@ public final class NaturalSpawner {
+@@ -485,10 +478,8 @@ public final class NaturalSpawner {
          }
  
          // Canvas start - optimize natural spawning
@@ -3845,7 +4047,7 @@ index 69b8584ba9c3d7dae009cbf1dd25f5e2cd327eb6..567ee4be43a129d080f65b42e1dccd00
          // Canvas end - optimize natural spawning
      }
  
-@@ -766,8 +749,8 @@ public final class NaturalSpawner {
+@@ -766,8 +757,8 @@ public final class NaturalSpawner {
          private boolean canSpawn(final EntityType<?> type, final Level level, final BlockPos testPos, final ChunkAccess chunk) {
              this.lastCheckedPos = testPos;
              this.lastCheckedType = type;

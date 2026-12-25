@@ -53,7 +53,7 @@ record ServerNumbers(Region global, List<Region> regions, double target) {
     }
 
     /** @param level null for the global region */
-    record Region(@Nullable ServerLevel level, @Nullable Object handle, @Nullable ChunkPos center, int players, int entities, int chunks, @Nullable Ticks[] spans) {
+    record Region(@Nullable ServerLevel level, @Nullable Object handle, @Nullable ChunkPos center, int players, int entities, int chunks, int relief, @Nullable Ticks[] spans) {
         @Nullable Ticks ticks(final Span span) {
             return this.spans[span.ordinal()];
         }
@@ -79,14 +79,15 @@ record ServerNumbers(Region global, List<Region> regions, double target) {
         }
         // the worst first
         regions.sort(Comparator.comparingDouble(Region::load).reversed());
-        return new ServerNumbers(new Region(null, null, null, 0, 0, 0, spans(RegionizedServer.getGlobalTickData(), now)), regions,
+        return new ServerNumbers(new Region(null, null, null, 0, 0, 0, 0, spans(RegionizedServer.getGlobalTickData(), now)), regions,
             TickRegionScheduler.getTickRate());
     }
 
     private static Region region(final ServerLevel level, final ThreadedRegion<TickRegions.TickRegionData, TickRegions.TickRegionSectionData> region, final long now) {
         final TickRegions.RegionStats stats = region.getData().getRegionStats();
         final TickRegionScheduler.RegionScheduleHandle handle = region.getData().getRegionSchedulingHandle();
-        return new Region(level, handle, region.getCenterChunk(), stats.getPlayerCount(), stats.getEntityCount(), stats.getChunkCount(), spans(handle, now));
+        return new Region(level, handle, region.getCenterChunk(), stats.getPlayerCount(), stats.getEntityCount(), stats.getChunkCount(),
+            stats.getLagRelief(), spans(handle, now));
     }
 
     private static @Nullable Ticks[] spans(final TickRegionScheduler.RegionScheduleHandle handle, final long now) {

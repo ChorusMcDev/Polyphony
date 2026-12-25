@@ -6,7 +6,6 @@ import io.papermc.paper.ServerBuildInfoImpl;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -36,19 +35,18 @@ public class CanvasVersionFetcher implements VersionFetcher {
     private static final TextColor INFORMATION = TextColor.color(247, 239, 196);
     private static final TextColor LIST = TextColor.color(107, 63, 151);
 
-    private static final AtomicBoolean USE_CACHE = new AtomicBoolean(true);
-
     @Override
     public long getCacheTime() {
-        if (!USE_CACHE.get()) {
-            return Long.MIN_VALUE;
-        }
         return 720000;
     }
 
     @Override
     public Component getVersionMessage() {
-        return Component.empty();
+        // Compat start - our own releases
+        final java.util.jar.Manifest manifest = io.papermc.paper.util.JarManifests.manifest(org.bukkit.craftbukkit.CraftServer.class);
+        final String version = manifest == null ? null : manifest.getMainAttributes().getValue("Polyphony-Version");
+        return UpdateCheck.message(ServerBuildInfo.buildInfo().minecraftVersionId(), version == null ? "" : version);
+        // Compat end
     }
 
     @Nullable
@@ -104,7 +102,6 @@ public class CanvasVersionFetcher implements VersionFetcher {
         builder.append(text("based on Canvas " + (canvas.length() < 7 ? "" : canvas.substring(0, 7)), INFORMATION)
             .hoverEvent(HoverEvent.showText(text("Click to view the Canvas commit", SECONDARY)))
             .clickEvent(ClickEvent.openUrl("https://github.com/CraftCanvasMC/Canvas/commit/" + canvas)));
-        USE_CACHE.set(false); // the same for as long as the server runs
         // Compat end
         builder.append(text("\n"));
 
@@ -167,7 +164,12 @@ public class CanvasVersionFetcher implements VersionFetcher {
         builder.append(text(new SystemInfo().getHardware().getProcessor().getProcessorIdentifier().getName(), SECONDARY));
         builder.append(text(" (", PRIMARY));
         builder.append(text(Runtime.getRuntime().availableProcessors(), INFORMATION));
-        builder.append(text(")", PRIMARY));
+        builder.append(text(")\n", PRIMARY));
+
+        // Compat start
+        builder.append(text(">> ", LIST, TextDecoration.BOLD));
+        builder.append(this.getVersionMessage());
+        // Compat end
 
         return builder.build();
     }
