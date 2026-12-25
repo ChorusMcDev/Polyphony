@@ -8,7 +8,7 @@ Plugins without Folia support run as on Paper: on one main thread that pauses th
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-index 6ab2199b7826f5bb070f7a7959622b99b4ac9d8b..bcc88b78911972cd5966381f22fc9f005a298e69 100644
+index 6ab2199b7826f5bb070f7a7959622b99b4ac9d8b..3bc915e862b4356be68a31d56b61ae6624eaae59 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 @@ -335,6 +335,17 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
@@ -89,6 +89,32 @@ index 6ab2199b7826f5bb070f7a7959622b99b4ac9d8b..bcc88b78911972cd5966381f22fc9f00
          // ensure we own the entity
          this.checkThread(entity, "Cannot move entity off-main");
  
+@@ -991,11 +1041,25 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+ 
+             final Visibility newVisibility = getEntityStatus(entity);
+ 
++            final Object compatBefore = io.canvasmc.canvas.compat.MainThread.enter(entity); // Compat - the move may have ended in another region
++            try { // Compat
+             EntityLookup.this.entityStatusChange(entity, newSlices, oldVisibility, newVisibility, true, false, false);
++            } finally { io.canvasmc.canvas.compat.MainThread.exit(compatBefore); } // Compat
+         }
+ 
++        // Compat start - all of it in the region of the entity, plugins also call this from no region at all
+         @Override
+         public void onRemove(final Entity.RemovalReason reason) {
++            final Object compatBefore = io.canvasmc.canvas.compat.MainThread.enter(this.entity);
++            try {
++                this.compat$onRemove(reason);
++            } finally {
++                io.canvasmc.canvas.compat.MainThread.exit(compatBefore);
++            }
++        }
++
++        private void compat$onRemove(final Entity.RemovalReason reason) {
++            // Compat end
+             final Entity entity = this.entity;
+             EntityLookup.this.checkThread(entity, "Cannot remove entity off-main");
+             final Visibility tickingState = EntityLookup.getEntityStatus(entity);
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 index fad788a6541a7e9edd42f699d2968897d446a353..52bc2d6ce0314e251b5dff660b8b3d1feb987b7b 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
@@ -172,10 +198,23 @@ index fad788a6541a7e9edd42f699d2968897d446a353..52bc2d6ce0314e251b5dff660b8b3d1f
              this.broadcastMap.update(currentChunkX, currentChunkZ, sendViewDistance + 1);
              this.loadTicketCleanup.update(currentChunkX, currentChunkZ, loadViewDistance + 1);
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-index 24badb52b90a0251c7bd05078dcc2eadbbe7b7d2..6681e9a7edd71fe45b12d2d1075dfa321bdff303 100644
+index 24badb52b90a0251c7bd05078dcc2eadbbe7b7d2..884fe0d9b8620458a70628adc7536ef4ffaca338 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-@@ -1687,6 +1687,14 @@ public final class ChunkHolderManager {
+@@ -87,6 +87,12 @@ public final class ChunkHolderManager {
+     // Folia start - region threading
+     public static final class HolderManagerRegionData {
+         private final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = new ArrayDeque<>();
++
++        // Compat start
++        public boolean compat$hasPendingFullUpdate() {
++            return !this.pendingFullLoadUpdate.isEmpty();
++        }
++        // Compat end
+         private final ObjectRBTreeSet<NewChunkHolder> autoSaveQueue = new ObjectRBTreeSet<>((final NewChunkHolder c1, final NewChunkHolder c2) -> {
+             if (c1 == c2) {
+                 return 0;
+@@ -1687,6 +1693,14 @@ public final class ChunkHolderManager {
  
      // only call on tick thread
      private boolean processPendingFullUpdate() {
@@ -723,6 +762,25 @@ index 984bebad25a734aec1808659fe69d9e23e58a86c..975d11abfd45f245f71724b246e43f87
 +                // Compat start - mobs from plugins, such as bosses, keep their full range
 +                final boolean full = entity.spawnReason == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CUSTOM && !compat$level.canvasConfig().lagRelief.includePluginMobs;
 +                ActivationRange.activateEntity(entity, full ? bbByType : compat$near, currentTick); // Folia & Canvas - region threading
++                // Compat end
+             }
+         }
+     }
+diff --git a/io/papermc/paper/threadedregions/FoliaWatchdogThread.java b/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
+index 6a6d46b55bd25103638fbb84de781ff337079df7..cdad2581454c461c104a791faef55f090e570d5f 100644
+--- a/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
++++ b/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
+@@ -95,6 +95,14 @@ public final class FoliaWatchdogThread extends Thread {
+                 dumpVersionInfo();
+                 dumpThread(ManagementFactory.getThreadMXBean().getThreadInfo(tick.thread.threadId(), Integer.MAX_VALUE));
+                 // Canvas end - more detailed watchdog output
++                // Compat start - the reason for a hang is usually in another thread: say which chunk is missing and what the other ticks do
++                ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.dumpAllChunkLoadInfo(net.minecraft.server.MinecraftServer.getServer(), false);
++                for (final RunningTick other : ticks) {
++                    if (other != tick && now - other.start > TimeUnit.SECONDS.toNanos(5L)) {
++                        dumpThread(ManagementFactory.getThreadMXBean().getThreadInfo(other.thread.threadId(), Integer.MAX_VALUE));
++                    }
++                }
 +                // Compat end
              }
          }
@@ -3550,6 +3608,19 @@ index 999a698b1e828be97180271dd5a9605fa5345b84..817e8509f2f9642874a44ddf68446c14
              return false;
          }
          // Canvas end - region threading
+diff --git a/net/minecraft/world/entity/projectile/Projectile.java b/net/minecraft/world/entity/projectile/Projectile.java
+index 44413740edfa18ebbef9d9f8e5b65089658f803f..c1059e9dcfca17fbc34fd9afb80c2a325cc14873 100644
+--- a/net/minecraft/world/entity/projectile/Projectile.java
++++ b/net/minecraft/world/entity/projectile/Projectile.java
+@@ -61,7 +61,7 @@ public abstract class Projectile extends Entity implements TraceableEntity {
+ 
+     protected Projectile(final EntityType<? extends Projectile> type, final Level level) {
+         super(type, level);
+-        this.canvas$loadsChunksOverride = level.canvasConfig().entities.projectiles.getDoesProjectileLoadChunksOverridePredicate().test(this); // Canvas - configurable projectile types can load chunks
++        this.canvas$loadsChunksOverride = level.canvasConfig() != null && level.canvasConfig().entities.projectiles.getDoesProjectileLoadChunksOverridePredicate().test(this); // Canvas - configurable projectile types can load chunks // Compat - plugins make worlds without config, only to create entities and look at them
+     }
+     // Pufferfish start
+ 
 diff --git a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
 index 1dd0ffd15eec51f621c9c4f7b1632131cf2f7a51..188c2cd734b0085a83b15655b27765202f5b1908 100644
 --- a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java

@@ -122,8 +122,13 @@ public final class CallRewriter {
                             emit(this.mv, new Call(false, opcode == Opcodes.INVOKESPECIAL ? self : owner, method, methodDesc));
                             return;
                         }
+                        if (owner.equals("java/util/concurrent/locks/LockSupport") && method.equals("unpark")) {
+                            changed[0] = true;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, INTERNALS, method, methodDesc, false);
+                            return;
+                        }
                         if (owner.equals("java/lang/Thread")) {
-                            if (method.equals("currentThread")) {
+                            if (method.equals("currentThread") || method.equals("getAllStackTraces")) {
                                 changed[0] = true;
                                 super.visitMethodInsn(Opcodes.INVOKESTATIC, INTERNALS, method, methodDesc, false);
                                 return;

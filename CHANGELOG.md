@@ -6,6 +6,11 @@
 
 - Shapeless recipes work like on Paper again. Recipes whose ingredients overlap could fail depending on where the items lay.
 - Plugins that delete their downloaded libraries after loading them, such as AxGraves, AxTrade and AxVaults, no longer fail to load.
+- The server no longer crashes when a plugin removes an entity through server internals, such as Disasterpiece.
+- The server no longer hangs when a plugin on the main thread loads a chunk while chunks in other regions are being finished. Random teleport plugins such as EzRTP could trigger it.
+- The server no longer hangs while stopping with squaremap or Pl3xMap. A plugin that waits on the main thread is woken up again.
+- BKCommonLib, which TrainCarts and others need, can register all entity types.
+- When a tick hangs, the log now also says which chunk it waits for and what the other stuck ticks are doing.
 - `/tps all` no longer shows empty headings when no chunks are loaded.
 - `/version` tells you whether there is a newer Polyphony release.
 - Updated to the newest Canvas for 26.3, with its Paper updates. The locator bar no longer shows players who left the world.

@@ -15,6 +15,7 @@ import io.papermc.paper.threadedregions.TickRegions.TickRegionSectionData;
 import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -236,7 +237,7 @@ public final class MainThread {
             if (lender != thread) {
                 return owner == thread;
             }
-            java.util.concurrent.locks.LockSupport.parkNanos(50_000L);
+            LockSupport.parkNanos(50_000L);
         }
         return true;
     }
@@ -479,6 +480,13 @@ public final class MainThread {
                 LENDING.unlock();
             }
         }
+    }
+
+    /** Wakes the thread that waits in plugin code as the main thread. While it lends its role, it is the lender and not the owner. */
+    static void unpark() {
+        LockSupport.unpark(owner);
+        LockSupport.unpark(lender);
+        LockSupport.unpark(owner); // it may have got the role back between the two
     }
 
     // ---- background threads
@@ -890,7 +898,8 @@ public final class MainThread {
 
     /** Region data of this world for main thread code that is in another world or in none. */
     public static @Nullable RegionizedWorldData anyWorldData(final ServerLevel level) {
-        if (!isCurrent()) {
+        // Plugins such as BKCommonLib make a world without calling its constructor, only to create entities and look at them
+        if (level.regioniser == null || !isCurrent()) {
             return null;
         }
         final Object before = enterWorld(level);
@@ -915,13 +924,17 @@ public final class MainThread {
         }
         final List<ThreadedRegion<TickRegionData, TickRegionSectionData>> regions = new ArrayList<>();
         level.regioniser.computeForAllRegionsUnsynchronised(regions::add);
+        final ChunkHolderManager chunks = level.moonrise$getChunkTaskScheduler().chunkHolderManager;
         for (final var region : regions) {
-            if (region.isDead() || !region.getData().getTaskQueueData().hasTasks()) {
+            // A task may only note that a chunk is done. The last step then waits in the data of its region, which does not tick now.
+            final boolean hasTasks = !region.isDead() && region.getData().getTaskQueueData().hasTasks();
+            if (region.isDead() || !hasTasks && !region.getData().getHolderManagerRegionData().compat$hasPendingFullUpdate()) {
                 continue;
             }
             final Object before = enterRegion(region);
             try {
-                if (region.getData().getTaskQueueData().executeChunkTask()) {
+                final boolean ran = hasTasks && region.getData().getTaskQueueData().executeChunkTask();
+                if (chunks.processTicketUpdates() || ran) {
                     return true;
                 }
             } finally {

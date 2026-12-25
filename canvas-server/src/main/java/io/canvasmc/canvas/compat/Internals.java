@@ -3,6 +3,7 @@ package io.canvasmc.canvas.compat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.LockSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -21,7 +22,8 @@ public final class Internals {
     // ---- the main thread as an object. Plugins remember Thread.currentThread() and compare with it later
 
     static final Set<String> THREAD_METHODS = Set.of(
-        "getStackTrace", "getContextClassLoader", "setContextClassLoader", "interrupt", "isInterrupted", "isAlive", "getState");
+        "getStackTrace", "getContextClassLoader", "setContextClassLoader", "interrupt", "isInterrupted", "isAlive", "getState",
+        "join");
 
     /** The same object for whichever thread is the main thread right now, the one that also started the server. */
     public static Thread currentThread() {
@@ -80,9 +82,53 @@ public final class Internals {
         return thread.isAlive() || server != null && thread == server.getRunningThread() && !server.hasStopped();
     }
 
+    public static void join(final Thread thread) throws InterruptedException {
+        join(thread, 0L);
+    }
+
+    /** A plugin's own thread that waits for the server to stop. */
+    public static void join(final Thread thread, final long millis) throws InterruptedException {
+        final long start = System.nanoTime();
+        thread.join(millis);
+        while (isAlive(thread)) {
+            final long left = millis == 0L ? 50L : millis - (System.nanoTime() - start) / 1_000_000L;
+            if (left <= 0L) {
+                return;
+            }
+            Thread.sleep(Math.min(left, 50L));
+        }
+    }
+
+    public static boolean join(final Thread thread, final java.time.Duration time) throws InterruptedException {
+        join(thread, Math.max(1L, time.toMillis()));
+        return !isAlive(thread);
+    }
+
     public static Thread.State getState(final Thread thread) {
         final Thread.State state = real(thread).getState();
         return state == Thread.State.TERMINATED && isAlive(thread) ? Thread.State.TIMED_WAITING : state;
+    }
+
+    /**
+     * Wakes whoever waits as the main thread. Plugins remember {@link #currentThread} before they wait, and the thread it stands for is not
+     * the one that sleeps. Waking one too many is allowed, everyone has to check the reason after waking up.
+     */
+    public static void unpark(final @Nullable Thread thread) {
+        LockSupport.unpark(thread);
+        final MinecraftServer server = MinecraftServer.getServer();
+        if (thread != null && server != null && thread == server.getRunningThread()) {
+            MainThread.unpark();
+        }
+    }
+
+    /** Paper has the main thread in there. The thread that started the server is gone by now, and the real one has another name. */
+    public static Map<Thread, StackTraceElement[]> getAllStackTraces() {
+        final Map<Thread, StackTraceElement[]> traces = Thread.getAllStackTraces();
+        final MinecraftServer server = MinecraftServer.getServer();
+        if (server != null && isAlive(server.getRunningThread())) {
+            traces.put(server.getRunningThread(), getStackTrace(server.getRunningThread()));
+        }
+        return traces;
     }
 
     // ---- fields of Level that are per region now
