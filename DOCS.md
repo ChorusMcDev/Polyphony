@@ -25,9 +25,40 @@ Coming from Canvas? `canvas-server.yml`, `canvas-worlds.yml` and `canvas-patch.y
 | `/polyphony pauses` | What made regions wait in the last minute, and which plugin |
 | `/polyphony plugin <name>` | How a plugin runs and how long regions waited for it |
 | `/restart` | As on Paper |
-| `/version` | Polyphony version and the Canvas state it is based on. Add this to every bug report |
+| `/version` | Polyphony version, whether there is a newer release, and the Canvas state it is based on. Add this to every bug report |
 
 Permissions are named `polyphony.command.<name>`.
+
+## Recommended: lag relief
+
+*Comes after 0.1.0, so 0.1.0 does not have it yet.*
+
+A region can only use one thread, so many players in one place can overload it. Lag relief lets such a region do less until it has caught up.
+**We recommend turning it on if you have crowded places**, such as a spawn, an event or a big farm. In `config/polyphony-worlds.yml`:
+
+```yaml
+lag-relief:
+  lower-distances: true
+  fewer-mob-spawns: true
+```
+
+Then run `/polyphony reload`. The file already has these lines, so change them there instead of adding them again.
+
+| Setting | What happens while a region lags | TPS with only this one |
+|---|---|---:|
+| All off | | 12.0 to 12.3 |
+| `lower-distances` | Players see less far (view distance down to 5) and less around them ticks (simulation distance down to 4). Groups that stand apart can become regions of their own | 18.0 and 17.6 |
+| `fewer-mob-spawns` | Fewer new mobs, down to half the mob cap. Mobs that are there stay | 16.6 and 16.8 |
+| `fewer-mob-updates` | Mobs further away from players do less | 12.6 and 12.5 |
+| All three | | 20.0 and 20.0 |
+
+Measured with 100 simulated players and typical plugins in one overloaded region.
+
+- **It changes gameplay a little**, so it is off by default. Mob farms make less while their region lags.
+- Regions that keep up are never changed. A region counts as lagging when its ticks take longer than `start-above-mspt`, 45 ms by default.
+- It goes up one step at a time, at most every 5 seconds, and back down after at least 30 calm seconds.
+- `fewer-mob-updates` leaves mobs from plugins alone, unless you set `include-plugin-mobs: true`. The mob caps count as usual. We have not tested it with MythicMobs yet.
+- `/tps region` and `/tps all` show when it is at work.
 
 ## Compatibility mode
 
@@ -80,7 +111,7 @@ Measured once each with 100 simulated players and 10 GB:
 
 ## Known limits
 
-- **One crowded place** is one region and uses one thread. More cores do not help there.
+- **One crowded place** is one region and uses one thread. More cores do not help there, [lag relief](#recommended-lag-relief) does.
 - **Timers:** when one region is slow, plugin timers keep their normal speed. After a freeze, Paper makes up the missed ticks quickly, Polyphony skips them.
 - **Unusual plugins can fail:** those that call server internals directly, load code with their own class loader or build method handles in unusual ways.
 - **OpenJ9 (IBM Semeru):** use a normal Java 25 instead, such as Eclipse Temurin. OpenJ9 25.0.5 fails while unpacking the server on the first start, with "block overrun". Paper's jar fails the same way.

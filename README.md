@@ -24,6 +24,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 - **Keeps your plugins:** plugins without Folia support run in compatibility mode, without changes to the plugin
 - **Full speed for Folia plugins:** they skip the compatibility layer and run in parallel
 - **Tested against Paper:** all 13,451 public API methods are run on both servers and compared
+- **Help for crowded places:** optional [lag relief](DOCS.md#recommended-lag-relief) took one overloaded region from 12 to 20 TPS. Off by default, after 0.1.0
 - **Old clients:** 1.8.8, 1.12.2 and 1.21.4 tested through ViaVersion, ViaBackwards and ViaRewind
 
 ## Quick start
@@ -39,11 +40,14 @@ java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.0.
 The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
 Settings, commands and what compatibility mode does are explained in [DOCS.md](DOCS.md).
 
+> [!TIP]
+> Do many of your players gather in one place? Turn on [lag relief](DOCS.md#recommended-lag-relief). It is the setting that helps most there.
+
 To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.0.jar --repo ChorusMcDev/Polyphony`.
 
 ## Comparison
 
-As of December 24, 2026. The columns for the other projects come from their own documentation and source code, not from tests. We have only run Paper and Polyphony side by side, so there are no speed numbers for the others here.
+As of December 25, 2026. The columns for the other projects come from their own documentation and source code, not from tests. We have only run Paper and Polyphony side by side, so there are no speed numbers for the others here.
 
 ### Overview
 
@@ -61,7 +65,7 @@ As of December 24, 2026. The columns for the other projects come from their own 
 | Threads for game logic | One main thread | One per region at a time, regions in parallel | Like Folia | Several, per group of chunks | Like Folia |
 | How the world is split | Not at all | Regions form around loaded chunks, merge and split | Like Folia | Fixed squares, 8x8 chunks by default. Neighbours are locked while one ticks | Like Folia |
 | Players spread out | Share one thread | **Scales with cores** | **Scales with cores** | **Scales with cores** | **Scales with cores** |
-| Everyone in one place | One thread | One region, so one thread | One region, so one thread | Can still be split if the crowd covers enough squares | One region, so one thread |
+| Everyone in one place | One thread | One region, so one thread | One region, so one thread | Can still be split if the crowd covers enough squares | One region, so one thread. Optional lag relief lowers the work |
 | A slow area slows down | The whole server | Only its region | Only its region | The tick, which waits for all chunks | Its region. Plugins in compatibility mode can make others wait |
 
 ### Plugins
@@ -97,13 +101,14 @@ Same machine (i7-11800H), same world, same set of typical plugins, 100 simulated
 
 | Paper's public API methods (13,451, all tested) that behave the same | Main thread | Background threads |
 |---|---:|---:|
-| Everything counted | 99.57% and 99.59% | 98.84% and 99.00% |
-| Without expected differences, such as the server's name or random results | 99.76% and 99.78% | 99.50% and 99.52% |
+| Everything counted | 99.59% and 99.54% | 98.96% and 98.93% |
+| Without expected differences, such as the server's name or random results | 99.97% and 99.92% | 99.89% and 99.92% |
+| Paper compared with itself, for scale, also without them | 99.87% | 99.96% |
 
-- Two numbers are two runs. The second row also leaves out calls from background threads that work here but not on Paper, and values that differ only because a tick passed during the call.
+- Two numbers are two runs. "Expected differences" also covers our extra commands, ids that change on every start, results that are a tick or two apart, and calls from background threads that work here but not on Paper, or do what Paper does on its main thread. Each of them is only left out after a check of its own.
 - We also ran 195 popular plugins on both servers. As many started on Polyphony as on Paper. In the first full run, 160 of 9,295 test steps gave a different result. We went through them, fixed the real bugs and ran most of the affected groups again. What we saw there afterwards was random values, their order or timing, and one differently worded Java error.
 - The speed was measured on builds from before 0.1.0. On another, faster machine, later changes raised the crowded result from 11.3 and 11.4 to 11.9 and 12.0 TPS.
-- The API methods were measured on the last build before 0.1.0, which differs in how block data is read from background threads.
+- The API methods were measured on a build from after 0.1.0. For the last build before 0.1.0 it was 99.8% on the main thread and 99.5% on background threads, with a less exact list of expected differences.
 - Plugins that reach deep into server internals or load code in unusual ways can still fail.
 
 ### Which one should you use?

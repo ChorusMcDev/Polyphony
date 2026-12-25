@@ -588,7 +588,9 @@ public class WorldConfig extends Part {
             .docs(
                 "What a region does without while it lags. It goes step by step, and back to normal once the region",
                 "has been calm for a while. All of this changes gameplay a little, so it is off by default.",
-                "Regions that keep up are never changed"
+                "Regions that keep up are never changed.",
+                "Recommended if many players gather in one place: turn on lower-distances and fewer-mob-spawns.",
+                "They helped most in our tests"
             );
     }
 
