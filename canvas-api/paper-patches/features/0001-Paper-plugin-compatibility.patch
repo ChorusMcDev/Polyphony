@@ -46,28 +46,6 @@ index 0000000000000000000000000000000000000000..b5c039cb00b6ceea90e2fdb187101c56
 +
 +}
 +// Compat end
-diff --git a/src/main/java/org/bukkit/map/MapRenderer.java b/src/main/java/org/bukkit/map/MapRenderer.java
-index cb7040876a99a5a7e49b81684ef0f3b79584c376..dcfcdd581db6d030754836eda6b523041da1aa7b 100644
---- a/src/main/java/org/bukkit/map/MapRenderer.java
-+++ b/src/main/java/org/bukkit/map/MapRenderer.java
-@@ -38,6 +38,17 @@ public abstract class MapRenderer {
-         return contextual;
-     }
- 
-+    // Compat start - from a newer Paper build
-+    /**
-+     * Whether this renderer is fine with its map being unloaded while unused. This server keeps maps loaded, so the answer changes nothing.
-+     *
-+     * @return true if the map may be unloaded
-+     */
-+    public boolean allowsMapUnload() {
-+        return false;
-+    }
-+    // Compat end
-+
-     /**
-      * Initialize this MapRenderer for the given map.
-      *
 diff --git a/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java b/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
 index c53cac5cbaa65a1c984043f69d159118c80fa6dd..9c4f327ea169ae904727914b6c70ec0e305b715a 100644
 --- a/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java

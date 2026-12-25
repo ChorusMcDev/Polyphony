@@ -4178,22 +4178,6 @@ index d4e9673563c403f75774132d233d1ff9999591d5..7c08896cd40d58257a8669fd738992a6
          // CraftBukkit end
      }
  
-diff --git a/net/minecraft/world/level/block/PathBlock.java b/net/minecraft/world/level/block/PathBlock.java
-index bc1c6e01720c091873ee2fd9add04fccd30bb12f..ffcaf6db787c91dc54b0022a3bbb00d90cbfd85f 100644
---- a/net/minecraft/world/level/block/PathBlock.java
-+++ b/net/minecraft/world/level/block/PathBlock.java
-@@ -68,6 +68,11 @@ public class PathBlock extends Block {
-     }
- 
-     public void turnToBaseBlock(final @Nullable Entity sourceEntity, final BlockState state, final Level level, final BlockPos pos) {
-+        // Compat start - restore Paper's event
-+        if (sourceEntity == null && org.bukkit.craftbukkit.event.CraftEventFactory.callBlockFadeEvent(level, pos, this.baseBlock.defaultBlockState()).isCancelled()) {
-+            return;
-+        }
-+        // Compat end
-         BlockState newState = pushEntitiesUp(state, this.baseBlock.defaultBlockState(), level, pos);
-         level.setBlockAndUpdate(pos, newState);
-         level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(sourceEntity, newState));
 diff --git a/net/minecraft/world/level/block/entity/BlockEntity.java b/net/minecraft/world/level/block/entity/BlockEntity.java
 index 7ed5e4e5f187e92da740918c24032716f7055e2f..edd3d795f1ea4cf1ae17143d60620a78e2bb9045 100644
 --- a/net/minecraft/world/level/block/entity/BlockEntity.java
