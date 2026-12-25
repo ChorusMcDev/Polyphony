@@ -62,6 +62,25 @@ public final class LegacyPlugins {
         return false;
     }
 
+    /**
+     * Whether a legacy plugin asked for something that calls back later. With a future the callback is one of the API itself, then only the
+     * stack tells who asked.
+     */
+    public static boolean isLegacyCaller(final @Nullable Object callback) {
+        if (isLegacyCode(callback)) {
+            return true;
+        }
+        if (callback != null && callback.getClass().getClassLoader() instanceof ConfiguredPluginClassLoader) {
+            return false;
+        }
+        return StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE).walk(frames -> frames
+            .map(frame -> frame.getDeclaringClass().getClassLoader())
+            .filter(loader -> loader instanceof ConfiguredPluginClassLoader || loader instanceof RewritingURLClassLoader)
+            .findFirst()
+            .map(loader -> !(loader instanceof ConfiguredPluginClassLoader plugin) || isLegacy(plugin.getConfiguration()))
+            .orElse(false));
+    }
+
     public static void register(final Plugin plugin) {
         if (isLegacy(plugin.getPluginMeta())) {
             if (PLUGINS.isEmpty()) {

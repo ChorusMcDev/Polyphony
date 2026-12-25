@@ -1338,6 +1338,19 @@ index e95618f689e237d4915647a148ca66430f090ad6..f20d7eae259cd1d25aa920f39995c163
      public void tick() {
          if (this.runner != null) {
              this.state = GameTestTicker.State.RUNNING;
+diff --git a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java b/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
+index 66ae8886e9abe1782219ef473423790619fe3cea..8532d011d91def20b34ab60388070f887b8d46ba 100644
+--- a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
+@@ -36,7 +36,7 @@ public class ClientboundUpdateAttributesPacket implements Packet<ClientGamePacke
+             final io.papermc.paper.threadedregions.RegionizedWorldData regionizedWorldData =
+                 io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegionizedWorldData();
+             if (value.getAttribute().is(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED) &&
+-                regionizedWorldData.world.canvasConfig().combat.restoreOldAttackDelayMechanics
++                (regionizedWorldData != null ? regionizedWorldData.world : net.minecraft.server.MinecraftServer.getServer().overworld()).canvasConfig().combat.restoreOldAttackDelayMechanics // Compat - plugins make this packet on any thread
+             ) {
+                 this.attributes.add(
+                     new ClientboundUpdateAttributesPacket.AttributeSnapshot(
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
 index b2ed2ad36718fa31244a63e294247508340a3683..c0b654a56c6f422b71d67056488892fc6108bdf2 100644
 --- a/net/minecraft/server/MinecraftServer.java
@@ -1559,8 +1572,21 @@ index b2ed2ad36718fa31244a63e294247508340a3683..c0b654a56c6f422b71d67056488892fc
          if (this.isSameThread()) {
              this.managedBlock(result::isDone);
          }
+diff --git a/net/minecraft/server/ReloadableServerResources.java b/net/minecraft/server/ReloadableServerResources.java
+index 5da422923faeacbf3ceb974ab9e399ea64eb1303..ece2ec9f88eae4376c55ccb611b5bd624914d3f2 100644
+--- a/net/minecraft/server/ReloadableServerResources.java
++++ b/net/minecraft/server/ReloadableServerResources.java
+@@ -70,7 +70,7 @@ public class ReloadableServerResources {
+     }
+ 
+     public List<PreparableReloadListener> listeners() {
+-        return List.of(/*this.functionLibrary*/); // Canvas - region threading
++        return io.canvasmc.canvas.compat.LegacyPlugins.enabled() ? List.of(this.functionLibrary) : List.of(/*this.functionLibrary*/); // Canvas - region threading // Compat - functions run on the main thread
+     }
+ 
+     public static CompletableFuture<ReloadableServerResources> loadResources(
 diff --git a/net/minecraft/server/ServerFunctionManager.java b/net/minecraft/server/ServerFunctionManager.java
-index 291eba3c0567057e7de1ad61e4fe3bfb6ddbf254..f28454cb84b0697e298e94a8dacff1d1d1652303 100644
+index 291eba3c0567057e7de1ad61e4fe3bfb6ddbf254..1a411667d65385b8e4873a168fa7dbdf4cf10bfc 100644
 --- a/net/minecraft/server/ServerFunctionManager.java
 +++ b/net/minecraft/server/ServerFunctionManager.java
 @@ -48,6 +48,12 @@ public class ServerFunctionManager {
@@ -1576,6 +1602,21 @@ index 291eba3c0567057e7de1ad61e4fe3bfb6ddbf254..f28454cb84b0697e298e94a8dacff1d1
      private void executeTagFunctions(final Collection<CommandFunction<CommandSourceStack>> functions, final Identifier loadFunctionTag) {
          for (CommandFunction<CommandSourceStack> function : functions) {
              this.execute(function, this.getGameLoopSender());
+@@ -55,6 +61,14 @@ public class ServerFunctionManager {
+     }
+ 
+     public void execute(final CommandFunction<CommandSourceStack> functionIn, final CommandSourceStack sender) {
++        // Compat start - also started by advancements and enchantments in the middle of a region tick, but its commands may go anywhere
++        if (io.canvasmc.canvas.compat.MainThread.isActive()) {
++            io.canvasmc.canvas.compat.MainThread.run("datapack function", () -> this.compat$execute(functionIn, sender));
++        }
++    }
++
++    private void compat$execute(final CommandFunction<CommandSourceStack> functionIn, final CommandSourceStack sender) {
++        // Compat end
+         try {
+             InstantiatedFunction<CommandSourceStack> function = functionIn.instantiate(null, this.getDispatcher());
+             Commands.executeCommandInContext(
 diff --git a/net/minecraft/server/ServerTickRateManager.java b/net/minecraft/server/ServerTickRateManager.java
 index 9a21de639f124e1450ee59b2aced752384238276..6524e321627f3f877f3a40f78c3ae3a54b8d8614 100644
 --- a/net/minecraft/server/ServerTickRateManager.java
@@ -2493,6 +2534,46 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..697f9832d3732872282b5ddf4054e9da
              // Folia start - region threading
              if (ServerChunkCache.this.level != io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegionizedWorldData().world) {
                  throw new IllegalStateException("Polling tasks from non-owned region");
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index 72bf1b239d848cb8efbedb705079048a06d2d176..6ed43bbabddf53221fc6a8b2387161ecfe861ef4 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -383,6 +383,17 @@ public class ServerEntity {
+     }
+ 
+     public void removePairing(final ServerPlayer player) {
++        // Compat start
++        final Object before = io.canvasmc.canvas.compat.MainThread.enter(this.entity);
++        try {
++            this.compat$removePairing(player);
++        } finally {
++            io.canvasmc.canvas.compat.MainThread.exit(before);
++        }
++    }
++
++    private void compat$removePairing(final ServerPlayer player) {
++        // Compat end
+         // Paper start - Rework map holder tracking
+         if (this.mapFrameViewers.remove(player)) {
+             this.removeFrameMapViewer(player, this.viewedMapId);
+@@ -393,6 +404,17 @@ public class ServerEntity {
+     }
+ 
+     public void addPairing(final ServerPlayer player) {
++        // Compat start - plugins that hide entities call this from the main thread, which may be in another region or in none
++        final Object before = io.canvasmc.canvas.compat.MainThread.enter(this.entity);
++        try {
++            this.compat$addPairing(player);
++        } finally {
++            io.canvasmc.canvas.compat.MainThread.exit(before);
++        }
++    }
++
++    private void compat$addPairing(final ServerPlayer player) {
++        // Compat end
+         List<Packet<? super ClientGamePacketListener>> packets = new ArrayList<>();
+         this.sendPairingData(player, packets::add);
+         player.connection.send(new ClientboundBundlePacket(packets));
 diff --git a/net/minecraft/server/level/ServerEntityGetter.java b/net/minecraft/server/level/ServerEntityGetter.java
 index 7316c756f1c228eef710219a659c79684d155183..7356873b1c7d8207725d8c4164037a1d053ebb89 100644
 --- a/net/minecraft/server/level/ServerEntityGetter.java
@@ -2534,10 +2615,18 @@ index 7316c756f1c228eef710219a659c79684d155183..7356873b1c7d8207725d8c4164037a1d
          }
  
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff83f319c13 100644
+index 16925b2ed90090bba23cd375595af6747ebfb0a7..e4d54f039311ff3bdfee3a91b4bf22893146a64c 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -509,16 +509,19 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -196,6 +196,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     private final MinecraftServer server;
+     public final io.papermc.paper.world.saveddata.PaperLevelOverrides serverLevelData; // Paper - type
+     // private final EntityTickList entityTickList = new EntityTickList(); // Folia - region threading
++    private final net.minecraft.world.level.entity.EntityTickList entityTickList = new io.canvasmc.canvas.compat.RegionEntityTickList(this); // Compat - only for plugins that look it up here
+     private final ServerWaypointManager waypointManager;
+     private EnvironmentAttributeSystem environmentAttributes;
+     // Paper - rewrite chunk system
+@@ -509,16 +510,19 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      @Override
      public final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> moonrise$getLoadedChunks() {
@@ -2557,7 +2646,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
          throw new UnsupportedOperationException("Unsupported in region threading"); // Folia - region threading
      }
  
-@@ -955,6 +958,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -955,6 +959,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              regionizedWorldData // Folia - region threading
                  .forEachTickingEntity( // Folia - region threading
                      entity -> {
@@ -2566,7 +2655,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
                          if (!entity.isRemoved()) {
                              if (!handleTickState.isEntityFrozen(entity)) { // Canvas - region threading
                                  entity.checkDespawn();
-@@ -1094,8 +1099,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1094,8 +1100,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
              final var states = section.getStates();
              final var tickList = ((ca.spottedleaf.moonrise.patches.block_counting.BlockCountingChunkSection)section).moonrise$getTickingBlockList();
@@ -2576,7 +2665,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
  
              final int offsetY = (sectionIndex + minSection) << 4;
  
-@@ -1111,7 +1115,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1111,7 +1116,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                  bitsLeft -= 12;
  
                  final int index = (int)((rndCache >>> bitsLeft) & 0xFFF);
@@ -2585,7 +2674,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
  
                  final int location = (int)tickList.getRaw(index) & 0xFFFF;
                  final BlockState state = states.get(location);
-@@ -1287,7 +1291,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1287,7 +1292,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      public void updateSleepingPlayerList() {
          // Folia start - region threading
@@ -2594,7 +2683,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
              io.papermc.paper.threadedregions.RegionizedServer.getInstance().addTask(ServerLevel.this::updateSleepingPlayerList);
              return;
          }
-@@ -1832,6 +1836,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1832,6 +1837,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      }
  
      public void removePlayerImmediately(final ServerPlayer player, final Entity.RemovalReason reason) {
@@ -2612,7 +2701,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
          player.remove(reason, null); // CraftBukkit - add Bukkit remove cause
      }
  
-@@ -2036,6 +2051,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2036,6 +2052,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      @Override
      public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock) {
@@ -2630,7 +2719,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
          // CraftBukkit start
          // Folia & Canvas start - region threading
          final io.papermc.paper.threadedregions.RegionizedWorldData worldData = this.getCurrentWorldData();
-@@ -2067,11 +2093,35 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2067,11 +2094,35 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      public void updateNeighborsAtExceptFromFacing(
          final BlockPos pos, final Block blockObject, final Direction skipDirection, final @Nullable Orientation orientation
      ) {
@@ -2666,7 +2755,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
          this.getCurrentWorldData().neighborUpdater.neighborChanged(pos, changedBlock, orientation); // Folia - region threading
      }
  
-@@ -2113,6 +2163,31 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2113,6 +2164,31 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          final WeightedList<ExplosionParticleInfo> blockParticles,
          final Holder<SoundEvent> explosionSound
      ) {
@@ -2698,7 +2787,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
          // CraftBukkit start
          this.explode0(source, damageSource, damageCalculator, x, y, z, r, fire, interactionType, smallExplosionParticles, largeExplosionParticles, blockParticles, explosionSound);
      }
-@@ -2193,6 +2268,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2193,6 +2269,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      @Override
      public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
@@ -2716,7 +2805,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..3e43de90f3ad121a2ed8f9fa4e290ff8
          this.getCurrentWorldData().pushBlockEvent(new BlockEventData(pos, block, b0, b1)); // Folia - region threading
      }
  
-@@ -3232,6 +3318,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3232,6 +3319,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              }
  
              // ServerLevel.this.getScoreboard().entityRemoved(entity); // Folia - region threading

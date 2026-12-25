@@ -1101,6 +1101,23 @@ index 097500a59336db1bbfffcd1aa4cff7a8586e46ec..7237a0f6202206184ef7c06f24411672
          this.instanceManager.clearPlugins();
          this.permissionManager.clearPermissions();
          this.paperEventManager.clearEvents();
+diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java
+index 55a6898e95704cddafda1ca5dc0951c7102fe10b..33b46468141dc13a6e47912faf95ccdc004f7881 100644
+--- a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java
++++ b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java
+@@ -158,6 +158,12 @@ public class PaperPluginParent {
+ 
+         @Override
+         public JavaPlugin createInstance() {
++            // Compat start - on the main thread
++            return io.canvasmc.canvas.compat.LegacyCallbacks.<JavaPlugin, RuntimeException>create(PaperPluginParent.this.description, this::compat$createInstance);
++        }
++
++        private JavaPlugin compat$createInstance() {
++            // Compat end
+             PluginBootstrap bootstrap = null;
+             if (this.bootstrapProvider != null && this.bootstrapProvider.getLastProvided() != null) {
+                 bootstrap = this.bootstrapProvider.getLastProvided();
 diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java
 index 6369b13e1fcdbdb25dd9d6e4d3bffdedbee4f739..675d61fdeaa71f57f8cad1694a26b2d4c8b84dad 100644
 --- a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java
@@ -1114,6 +1131,19 @@ index 6369b13e1fcdbdb25dd9d6e4d3bffdedbee4f739..675d61fdeaa71f57f8cad1694a26b2d4
              throw new RuntimeException("Could not load plugin '" + configuration.getDisplayName() + "' as it is not marked as supporting Folia!");
          }
          // Folia end - block plugins not marked as supported
+diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProvider.java b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProvider.java
+index 0fd1040ed376f19c6d5326767baaf3048ce1bfb4..cbe6172d038539a3e92ed1c0b18688205dab78cb 100644
+--- a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProvider.java
++++ b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProvider.java
+@@ -122,7 +122,7 @@ public class SpigotPluginProvider implements PluginProvider<JavaPlugin>, Provide
+ 
+             final PluginClassLoader loader;
+             try {
+-                loader = new PluginClassLoader(this.getClass().getClassLoader(), this.description, dataFolder, this.path.toFile(), LIBRARY_LOADER.createLoader(this.description, this.paperLibraryPaths), this.jarFile, this.dependencyContext); // Paper
++                loader = io.canvasmc.canvas.compat.LegacyCallbacks.<PluginClassLoader, Exception>create(this.description, () -> new PluginClassLoader(this.getClass().getClassLoader(), this.description, dataFolder, this.path.toFile(), LIBRARY_LOADER.createLoader(this.description, this.paperLibraryPaths), this.jarFile, this.dependencyContext)); // Paper // Compat - on the main thread
+             } catch (InvalidPluginException ex) {
+                 throw ex;
+             } catch (Throwable ex) {
 diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
 index 58571a07c0cdc6c74ef46005c45ad4077046a9bf..3677771954b12df723899f50a93d4684202cd9e8 100644
 --- a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
@@ -1226,10 +1256,22 @@ index ecded94d13f50b61d93adda9c2bc8997fd92abf3..3b1c0b3811fb5da2fc3285f174d609b3
              if (reason != null) {
                  MinecraftServer.LOGGER.warn("Asynchronous " + reason + "! Blocking thread until it returns ", new IllegalStateException());
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ece97dc251 100644
+index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..6d82f5c4a7984bfcb2a98b120da955e18e730769 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-@@ -912,6 +912,18 @@ public final class CraftServer implements Server {
+@@ -633,6 +633,11 @@ public final class CraftServer implements Server {
+ 
+     @Override
+     public String getName() {
++        // Compat start - some plugins only run on the servers they know by name
++        if (io.canvasmc.canvas.compat.LegacyPlugins.isLegacyCaller(null)) {
++            return "Paper";
++        }
++        // Compat end
+         return this.serverName;
+     }
+ 
+@@ -912,6 +917,18 @@ public final class CraftServer implements Server {
          Preconditions.checkArgument(rawSender != null, "sender cannot be null");
          Preconditions.checkArgument(commandLine != null, "commandLine cannot be null");
          org.spigotmc.AsyncCatcher.catchOp("Command Dispatched Async: " + commandLine); // Spigot // Paper - Include command in error message
@@ -1248,7 +1290,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
          // Folia start - region threading
          if ((rawSender instanceof Entity entity)) {
              ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(((org.bukkit.craftbukkit.entity.CraftEntity)entity).getHandle(), "Dispatching command async");
-@@ -924,6 +936,12 @@ public final class CraftServer implements Server {
+@@ -924,6 +941,12 @@ public final class CraftServer implements Server {
              throw new UnsupportedOperationException("Dispatching command for " + rawSender);
          }
          // Folia end - region threading
@@ -1261,7 +1303,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
          CommandSourceStack sourceStack = VanillaCommandWrapper.getListener(rawSender);
  
          String command = StringUtils.normalizeSpace(commandLine.trim());
-@@ -956,7 +974,7 @@ public final class CraftServer implements Server {
+@@ -956,7 +979,7 @@ public final class CraftServer implements Server {
      @Override
      public void reload() {
          // Canvas start - region threading
@@ -1270,7 +1312,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
              throw new UnsupportedOperationException("Unsupported in region threading");
          }
          // Canvas end - region threading
-@@ -1097,7 +1115,7 @@ public final class CraftServer implements Server {
+@@ -1097,7 +1120,7 @@ public final class CraftServer implements Server {
      @Override
      public void reloadData() {
          // Canvas start - region threading
@@ -1279,7 +1321,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
              throw new UnsupportedOperationException("Unsupported in region threading");
          }
          // Canvas end - region threading
-@@ -1181,6 +1199,17 @@ public final class CraftServer implements Server {
+@@ -1181,6 +1204,17 @@ public final class CraftServer implements Server {
  
      @Override
      public World createWorld(WorldCreator creator) {
@@ -1297,7 +1339,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
          io.canvasmc.canvas.util.TickGuard.ensureGlobalOrStartup("Cannot create worlds off global tick"); // Canvas - region threading
          Preconditions.checkState(this.console.getAllLevels().iterator().hasNext(), "Cannot create additional worlds on STARTUP");
          //Preconditions.checkState(!this.console.isIteratingOverLevels, "Cannot create a world while worlds are being ticked"); // Paper - Cat - Temp disable. We'll see how this goes.
-@@ -1460,7 +1489,7 @@ public final class CraftServer implements Server {
+@@ -1460,7 +1494,7 @@ public final class CraftServer implements Server {
  
      @Override
      public boolean unloadWorld(World world, boolean save) {
@@ -1306,7 +1348,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
          //Preconditions.checkState(!this.console.isIteratingOverLevels, "Cannot unload a world while worlds are being ticked"); // Paper - Cat - Temp disable. We'll see how this goes.
          if (world == null) {
              return false;
-@@ -1479,28 +1508,54 @@ public final class CraftServer implements Server {
+@@ -1479,28 +1513,54 @@ public final class CraftServer implements Server {
          if (!handle.players().isEmpty()) {
              return false;
          }
@@ -1367,7 +1409,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
      @Override
      public World getRespawnWorld() {
          return this.console.findRespawnDimension().getWorld();
-@@ -2475,7 +2530,7 @@ public final class CraftServer implements Server {
+@@ -2475,7 +2535,7 @@ public final class CraftServer implements Server {
  
      @Override
      public boolean isPrimaryThread() {
@@ -1376,7 +1418,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
      }
  
      @Override
-@@ -2655,6 +2710,7 @@ public final class CraftServer implements Server {
+@@ -2655,6 +2715,7 @@ public final class CraftServer implements Server {
  
          for (ServerLevel world : this.getServer().getAllLevels()) {
              net.minecraft.world.entity.Entity entity = world.getEntity(uuid);
@@ -1384,7 +1426,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
              if (entity != null) {
                  return entity.getBukkitEntity();
              }
-@@ -2867,6 +2923,15 @@ public final class CraftServer implements Server {
+@@ -2867,6 +2928,15 @@ public final class CraftServer implements Server {
  
      @Override
      public double getAverageTickTime() {
@@ -1400,7 +1442,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
          // Folia start - region threading
          ca.spottedleaf.concurrentutil.scheduler.SchedulableTick task = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentTickingTask();
          if (task == null) {
-@@ -2937,15 +3002,37 @@ public final class CraftServer implements Server {
+@@ -2937,15 +3007,37 @@ public final class CraftServer implements Server {
      public void restart() {
          // Canvas start - region threading
          // we disable this command, why the fuck isn't this throwing already
@@ -1439,7 +1481,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
          // Folia start - region threading
          ca.spottedleaf.concurrentutil.scheduler.SchedulableTick task = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentTickingTask();
          if (task == null) {
-@@ -3136,6 +3223,12 @@ public final class CraftServer implements Server {
+@@ -3136,6 +3228,12 @@ public final class CraftServer implements Server {
  
      @Override
      public int getCurrentTick() {
@@ -1452,7 +1494,7 @@ index 7d42058c51787cb8a18344b9da0dc9f9901be4fb..9e5c626eaf306b5bc15aadebd25940ec
          return (int)io.papermc.paper.threadedregions.RegionizedServer.getCurrentTick(); // Folia - region threading
      }
  
-@@ -3170,6 +3263,17 @@ public final class CraftServer implements Server {
+@@ -3170,6 +3268,17 @@ public final class CraftServer implements Server {
      public void allowPausing(final Plugin plugin, final boolean value) {
          this.console.addPluginAllowingSleep(plugin.getName(), value);
      }
@@ -1580,7 +1622,7 @@ index 99c3d6c986e6d2c2fe0cdce020ab43a314d668a7..1e167ecff1a0a04bf35455487bce5b8a
 +    // Compat end
  }
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
-index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..5df830521b039ca00cf57b8b55863f80f2aedcbd 100644
+index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..a968a640d0e055576ebd741a9d23731061773093 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 @@ -241,6 +241,16 @@ public class CraftWorld extends CraftRegionAccessor implements World {
@@ -1673,7 +1715,7 @@ index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..5df830521b039ca00cf57b8b55863f80
      @Override
      public void getChunkAtAsync(int x, int z, boolean gen, boolean urgent, @NotNull Consumer<? super Chunk> cb) {
          warnUnsafeChunk("getting a faraway chunk async", x, z); // Paper
-+        final boolean compatMain = io.canvasmc.canvas.compat.MainThread.isActive() && (io.canvasmc.canvas.compat.MainThread.isCurrent() || io.canvasmc.canvas.compat.LegacyPlugins.isLegacyCode(cb)); // Compat
++        final boolean compatMain = io.canvasmc.canvas.compat.MainThread.isActive() && (io.canvasmc.canvas.compat.MainThread.isCurrent() || io.canvasmc.canvas.compat.LegacyPlugins.isLegacyCaller(cb)); // Compat
          ca.spottedleaf.moonrise.common.PlatformHooks.get().scheduleChunkLoad(
              this.getHandle(), x, z, gen, ChunkStatus.FULL, true,
              urgent ? ca.spottedleaf.concurrentutil.util.Priority.HIGHER : ca.spottedleaf.concurrentutil.util.Priority.NORMAL,
@@ -1691,7 +1733,7 @@ index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..5df830521b039ca00cf57b8b55863f80
      public void getChunksAtAsync(int minX, int minZ, int maxX, int maxZ, boolean urgent, Runnable cb) {
          warnUnsafeChunk("getting a faraway chunk async", minX, minZ); // Paper
          warnUnsafeChunk("getting a faraway chunk async", maxX, maxZ); // Paper
-+        final boolean compatMain = io.canvasmc.canvas.compat.MainThread.isActive() && (io.canvasmc.canvas.compat.MainThread.isCurrent() || io.canvasmc.canvas.compat.LegacyPlugins.isLegacyCode(cb)); // Compat
++        final boolean compatMain = io.canvasmc.canvas.compat.MainThread.isActive() && (io.canvasmc.canvas.compat.MainThread.isCurrent() || io.canvasmc.canvas.compat.LegacyPlugins.isLegacyCaller(cb)); // Compat
          this.getHandle().loadChunks(
              minX, minZ, maxX, maxZ,
              urgent ? ca.spottedleaf.concurrentutil.util.Priority.HIGHER : ca.spottedleaf.concurrentutil.util.Priority.NORMAL,
@@ -1758,7 +1800,7 @@ index b7914a60edb175643a2839f0df829a1dd4edbcea..1669b934ce4214c0d661d77656351866
          });
  
 diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
-index b2401c5bae7e5efdbad6935aae7286249543db2f..d4f26addf5784489ba93642c83f108af3073b414 100644
+index b2401c5bae7e5efdbad6935aae7286249543db2f..447d739d831a03c04d29e9e15705a75a4a9d43f3 100644
 --- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
 +++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
 @@ -327,7 +327,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
@@ -1770,7 +1812,7 @@ index b2401c5bae7e5efdbad6935aae7286249543db2f..d4f26addf5784489ba93642c83f108af
              throw new UnsupportedOperationException("Must use teleportAsync while in region threading");
          }
          // Folia end - region threading
-@@ -1213,6 +1213,12 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+@@ -1213,6 +1213,23 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
          location.checkFinite();
          Location locationClone = location.clone(); // clone so we don't need to worry about mutations after this call.
  
@@ -1778,12 +1820,23 @@ index b2401c5bae7e5efdbad6935aae7286249543db2f..d4f26addf5784489ba93642c83f108af
 +        if (io.canvasmc.canvas.compat.MainThread.isCurrent()) {
 +            return this.compat$teleportAsync(locationClone, cause, teleportFlags);
 +        }
++        if (io.canvasmc.canvas.compat.MainThread.isBackground() && io.canvasmc.canvas.compat.LegacyPlugins.isLegacyCaller(null)) {
++            final CompletableFuture<Boolean> result = new CompletableFuture<>();
++            io.canvasmc.canvas.compat.MainThread.execute(() -> this.compat$teleportAsync(locationClone, cause, teleportFlags).whenComplete((success, thrown) -> {
++                if (thrown != null) {
++                    result.completeExceptionally(thrown);
++                } else {
++                    result.complete(success);
++                }
++            }));
++            return result;
++        }
 +        // Compat end
 +
          // Folia start - region threading
          final java.util.concurrent.CompletableFuture<Boolean> ret = new java.util.concurrent.CompletableFuture<>();
          final java.util.function.Consumer<Entity> run = (Entity nmsEntity) -> {
-@@ -1271,6 +1277,28 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+@@ -1271,6 +1288,28 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
  
          return ret;
      }

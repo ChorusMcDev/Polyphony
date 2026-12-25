@@ -65,6 +65,12 @@ public final class LegacyCallbacks {
         return legacy ? LegacyCallbacks.<T, E>call("server command", null, task) : task.get();
     }
 
+    /** Makes the plugin object. Its constructor runs before the plugin is known, and on Paper it runs on the main thread like all else. */
+    public static <T, E extends Exception> T create(final io.papermc.paper.plugin.configuration.PluginMeta meta, final ThrowingSupplier<T, E> task) throws E {
+        return LegacyPlugins.isLegacy(meta) && Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread
+            ? LegacyCallbacks.<T, E>call("plugin constructor", meta.getName(), task) : task.get();
+    }
+
     @SuppressWarnings("unchecked")
     private static <T, E extends Exception> T call(final String source, final @Nullable String plugin, final ThrowingSupplier<T, E> task) throws E {
         final Object[] result = new Object[1];
@@ -154,24 +160,5 @@ public final class LegacyCallbacks {
         } else {
             messenger.dispatchIncomingMessage(source, channel, data);
         }
-    }
-
-    /**
-     * Paper completes API futures on the main thread. Call this on a future before handing it out, so callbacks added by legacy code
-     * run there too. Does nothing when the caller is not the main thread.
-     */
-    public static <T> CompletableFuture<T> completeOnMain(final CompletableFuture<T> future) {
-        if (!MainThread.isActive() || !MainThread.isPrimary()) {
-            return future;
-        }
-        final CompletableFuture<T> ret = new CompletableFuture<>();
-        future.whenComplete((value, thrown) -> MainThread.run(() -> {
-            if (thrown != null) {
-                ret.completeExceptionally(thrown);
-            } else {
-                ret.complete(value);
-            }
-        }));
-        return ret;
     }
 }

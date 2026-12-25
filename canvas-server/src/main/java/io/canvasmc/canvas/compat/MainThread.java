@@ -627,12 +627,21 @@ public final class MainThread {
 
     // ---- the server as an executor
 
-    /** Runs the task now if this is the main thread, otherwise with the next global tick. */
+    /** Runs the task now if this is the main thread, otherwise with the next global tick. There a failing task is only logged, as in vanilla. */
     public static void execute(final Runnable task) {
         if (isPrimary()) {
             task.run();
         } else {
-            RegionizedServer.getInstance().addTask(() -> run(task));
+            RegionizedServer.getInstance().addTask(() -> {
+                try {
+                    run(task);
+                } catch (final Exception thrown) {
+                    LOGGER.error("Error executing task on Server", thrown);
+                    if (net.minecraft.util.thread.BlockableEventLoop.isNonRecoverable(thrown)) {
+                        throw thrown;
+                    }
+                }
+            });
         }
     }
 

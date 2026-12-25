@@ -10,6 +10,13 @@
 - The server no longer hangs when a plugin on the main thread loads a chunk while chunks in other regions are being finished. Random teleport plugins such as EzRTP could trigger it.
 - The server no longer hangs while stopping with squaremap or Pl3xMap. A plugin that waits on the main thread is woken up again.
 - BKCommonLib, which TrainCarts and others need, can register all entity types.
+- A task that a plugin hands to the server and that fails no longer stops the whole server. It is logged, as on Paper.
+- Functions of data packs work, including `load`, `tick` and `/schedule`. They run while a plugin without Folia support is loaded.
+- Plugins such as PlayerCulling that show an entity again through server internals no longer crash the server.
+- Chunks and teleports that a plugin asks for in the background call back on the main thread, as JustRTP expects.
+- The constructor of a plugin runs on the main thread, which No Flight In PVP needs to load.
+- Plugins in compatibility mode see the server name "Paper". Some, such as vzBackpack and NoLag, refuse to run on servers they do not know.
+- OptimizationUtils and other plugins that take the list of ticking entities out of a world find it.
 - When a tick hangs, the log now also says which chunk it waits for and what the other stuck ticks are doing.
 - `/tps all` no longer shows empty headings when no chunks are loaded.
 - `/version` tells you whether there is a newer Polyphony release.
