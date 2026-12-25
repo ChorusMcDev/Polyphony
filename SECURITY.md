@@ -1,6 +1,6 @@
 # Security
 
-Polyphony is in testing. Only the newest build gets fixes.
+Polyphony is in beta. Only the newest build gets fixes.
 
 ## Reporting an exploit
 

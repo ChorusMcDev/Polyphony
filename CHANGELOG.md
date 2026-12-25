@@ -2,7 +2,7 @@
 
 ## 0.1.1
 
-> **In testing, not production ready.** Try it with a copy of your world, not on a live server.
+> **Beta, not production ready.** Try it on a test server with a copy of your world, and keep backups. Do not use it on a live server yet.
 
 - Shapeless recipes work like on Paper again. Recipes whose ingredients overlap could fail depending on where the items lay.
 - Plugins that delete their downloaded libraries after loading them, such as AxGraves, AxTrade and AxVaults, no longer fail to load.

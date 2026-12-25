@@ -15,7 +15,7 @@
 </p>
 
 > [!WARNING]
-> Polyphony is in testing and **not production ready**. Try it with a copy of your world, not on a live server.
+> Polyphony is in **beta and not production ready**. Try it on a test server with a copy of your world, and keep backups. Do not use it on a live server yet.
 
 Polyphony is a Minecraft server based on [Canvas](https://github.com/CraftCanvasMC/Canvas), a fork of Folia. Parts of the world that are far apart tick at the same time on different threads.
 Normally that means giving up most of your plugins. Polyphony has a compatibility layer that runs plugins made for Paper the way they expect.
@@ -55,7 +55,7 @@ As of December 25, 2026. The columns for the other projects come from their own 
 |---|---|---|---|---|---|
 | Based on | Spigot | Paper | Folia, takes updates directly from Paper | Purpur | Canvas |
 | Newest Minecraft version in the source | 26.4.1 (beta) | 26.3 | 26.3 (26.4 in development) | 26.3 | 26.3 |
-| Maturity | The standard, very widely used | Released, for servers set up for it | Released, for servers already on Folia | Calls itself a public beta | **In testing, not production ready** |
+| Maturity | The standard, very widely used | Released, for servers set up for it | Released, for servers already on Folia | Calls itself a public beta | **Beta, not production ready** |
 | Meant for | Almost every server | Many players spread far apart | Folia servers that want more fixes and options | Paper servers that need more threads | Paper servers that want regions and keep their plugins |
 
 ### How the world ticks
