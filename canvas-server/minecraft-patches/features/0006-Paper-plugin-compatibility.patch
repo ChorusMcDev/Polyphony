@@ -1338,6 +1338,49 @@ index e95618f689e237d4915647a148ca66430f090ad6..f20d7eae259cd1d25aa920f39995c163
      public void tick() {
          if (this.runner != null) {
              this.state = GameTestTicker.State.RUNNING;
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 844fd1d17990741202e0797f119642aacca0e475..7ef892ecf33be338fcc1393606145d62eecfa16f 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -126,6 +126,30 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     public boolean isPending = true;
+     public boolean queueImmunity;
+     // Paper end - Optimize network
++    // Compat start - say why a player timed out
++    private volatile long compat$receivedAt = System.nanoTime();
++
++    /** Where the packets for a player who timed out got stuck: on this server, on the way to the client, or not at all. */
++    public String compat$describeTimeout() {
++        final long quiet = (System.nanoTime() - this.compat$receivedAt) / 1_000_000L;
++        final int queued = ((ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue<WrappedConsumer>) this.pendingActions).size();
++        final WrappedConsumer first = this.pendingActions.peek();
++        final io.netty.channel.ChannelOutboundBuffer buffer = this.channel.unsafe().outboundBuffer();
++        final long unsent = buffer == null ? 0L : buffer.totalPendingWriteBytes();
++        final String cause;
++        if (first != null && !canWrite(first)) {
++            cause = "this server is still waiting for a chunk packet to be prepared";
++        } else if (!this.channel.isWritable()) {
++            cause = "the client or proxy does not take the data fast enough";
++        } else if (quiet < 5_000L) {
++            cause = "the client still sends packets, but does not get or does not answer the keepalives";
++        } else {
++            cause = "nothing arrives from the client any more";
++        }
++        return cause + " (last packet received " + quiet + " ms ago, " + queued + " packets queued"
++            + (first instanceof PacketSendAction action ? ", first " + action.packet.getClass().getSimpleName() : "") + ", " + unsent / 1024L + " KiB not sent yet)";
++    }
++    // Compat end
+ 
+     public Connection(final PacketFlow receiving) {
+         this.receiving = receiving;
+@@ -261,6 +285,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     @Override
+     protected void channelRead0(final ChannelHandlerContext ctx, final Packet<?> packet) {
+         if (this.channel.isOpen()) {
++            this.compat$receivedAt = System.nanoTime(); // Compat
+             PacketListener packetListener = this.packetListener;
+             if (packetListener == null) {
+                 throw new IllegalStateException("Received a packet before the packet listener was initialized");
 diff --git a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java b/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
 index 66ae8886e9abe1782219ef473423790619fe3cea..8532d011d91def20b34ab60388070f887b8d46ba 100644
 --- a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
@@ -3017,10 +3060,26 @@ index d2106aa1acb7858062703fcc81e41773f381faa1..a5c0fc9b8d3ef143bbd9df3c84879f3a
                              suggestions.getList().removeIf(suggestion -> suggestion.getText().contains(":"));
                          }
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index cef906f219a6e542b00d6b9c2fffa042af49af84..031333a977a9b50d8164f3ccbce5749fad35d9cf 100644
+index cef906f219a6e542b00d6b9c2fffa042af49af84..f9eecf33a0f9ee9f99007cc75b4e8832f3c372ae 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -139,6 +139,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -44,6 +44,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+     private long closedListenerTime;
+     private boolean closed = false;
+     private it.unimi.dsi.fastutil.longs.LongList keepAlives = new it.unimi.dsi.fastutil.longs.LongArrayList(); // Purpur - Alternative Keepalive Handling
++    private volatile long compat$answeredAt; // Compat
+     private volatile int latency; // Paper - improve keepalives - make volatile
+     private final io.papermc.paper.util.KeepAlive keepAlive; // Paper - improve keepalives
+     public volatile boolean suspendFlushingOnServerThread = false;
+@@ -118,6 +119,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+         // Purpur end - Alternative Keepalive Handling
+         if (pending != null && pending.challengeId() == packet.getId()) {
+             this.keepAlive.pendingKeepAlives.remove(pending);
++            this.compat$answeredAt = now; // Compat
+ 
+             io.papermc.paper.util.KeepAlive.KeepAliveResponse response = new io.papermc.paper.util.KeepAlive.KeepAliveResponse(pending.txTimeNS(), now);
+ 
+@@ -139,6 +141,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
              }
          }
  
@@ -3032,7 +3091,7 @@ index cef906f219a6e542b00d6b9c2fffa042af49af84..031333a977a9b50d8164f3ccbce5749f
          LOGGER.info("Disconnecting {} for sending keepalive response ({}) without matching challenge!", this.playerProfile().name(), packet.getId());
          this.disconnectAsync(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT);
          // Paper end - improve keepalives
-@@ -188,7 +193,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -188,7 +195,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
                  this.clientBrand = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(data)).readUtf(256);
              }
  
@@ -3041,7 +3100,19 @@ index cef906f219a6e542b00d6b9c2fffa042af49af84..031333a977a9b50d8164f3ccbce5749f
          } catch (final Exception e) {
              LOGGER.error("Couldn't handle custom payload on channel {}", identifier, e);
              this.disconnect(Component.literal("Invalid custom payload payload!"), io.papermc.paper.connection.DisconnectionReason.INVALID_PAYLOAD); // Paper - kick event cause
-@@ -428,9 +433,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -299,6 +306,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+             io.papermc.paper.util.KeepAlive.PendingKeepAlive oldest = this.keepAlive.pendingKeepAlives.peek();
+             if (oldest != null && (currTime - oldest.txTimeNS()) > java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(KEEPALIVE_LIMIT)) {
+                 LOGGER.info("{} was kicked due to keepalive timeout!", this.playerProfile().name());
++                // Compat start - say why
++                final long answered = this.compat$answeredAt;
++                LOGGER.info("{} timed out: {}. Keepalives without an answer: {}, last answer: {}", this.playerProfile().name(), this.connection.compat$describeTimeout(),
++                    this.keepAlive.pendingKeepAlives.size(), answered == 0L ? "none since joining" : (currTime - answered) / 1_000_000L + " ms ago");
++                // Compat end
+                 this.disconnect(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT); // Paper - kick event cause
+                 // Paper end - improve keepalives
+             }
+@@ -428,9 +440,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
              onMain = ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(serverGamePacketListener.player);
          } else if (this instanceof ServerConfigurationPacketListenerImpl configurationPacketListener) {
              net.minecraft.server.level.ServerPlayer player = configurationPacketListener.switchToMain;
