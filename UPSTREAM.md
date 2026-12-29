@@ -5,9 +5,10 @@ Polyphony is a fork of [Canvas](https://github.com/CraftCanvasMC/Canvas) (itself
 ## Two Minecraft versions
 | Minecraft | Branch | State |
 |---|---|---|
-| 26.3 | `main` | The version for servers. Gets fixes from Paper and Canvas as long as they make them |
-| 26.4.1 | `mc/26.4.1` | Beta, because Paper's is too. A world opened with it can't go back to 26.3 |
+| 26.4.1 | `main` | Follows Canvas' newest version. Beta, because Paper's is too. A world opened with it can't go back to 26.3 |
+| 26.3 | `mc/26.3` | Gets our fixes, and those from Paper and Canvas as long as they make them |
 
+- `main` always has the newest Minecraft version, like in Canvas. When Canvas moves on, the old one gets its own branch `mc/<version>`.
 - A fix of ours goes into both, first into the one where the bug was found. The two source trees differ, so the change is made in each tree and exported there. Branches are never merged into each other.
 - Each branch has its own `gradle.properties`, changelog and tests, and is compared with Paper of the same version.
 - Each gets its own releases, for example `26.3-0.1.3` and `26.4.1-0.1.3`. Same number means same fixes of ours.
@@ -32,7 +33,7 @@ To try the build without publishing, start the "Release" workflow by hand. Versi
 - Everything of ours is one feature patch per source tree, on top of Canvas' own.
 
 ## Taking in a new Canvas release
-1. Fetch Canvas, merge the new state of its branch (or start `mc/<version>` from it for a new Minecraft version) and apply the patches.
+1. Fetch Canvas, merge the new state of its branch (for a new Minecraft version first branch the old state off as `mc/<version>`) and apply the patches.
 2. Resolve conflicts. New thread checks: compare with Paper and add them to `ThreadChecks`, new removed methods: compare the API with Paper's.
 3. Build, then run everything against the Paper build of the same version: the method test (main and background threads), the real plugins, the load test.
 4. Release only if the scores are not lower than before.

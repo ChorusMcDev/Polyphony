@@ -28,7 +28,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 - **Old clients:** 1.8.8, 1.12.2 and 1.21.4 tested through ViaVersion, ViaBackwards and ViaRewind
 
 > [!WARNING]
-> This is the branch for Minecraft 26.4.1, which is still a beta. There is no release of it yet, so you have to [build it](#build). The numbers below were measured on 26.3, whose branch is [`main`](https://github.com/ChorusMcDev/Polyphony/tree/main).
+> Minecraft 26.4.1 support is still a beta, on Paper too, and a world opened with it can't go back to 26.3. For 26.3 use the [`mc/26.3`](https://github.com/ChorusMcDev/Polyphony/tree/mc/26.3) branch and its releases, which still get fixes. The numbers below were measured on 26.3. On 26.4.1, 99.55% of the 13,585 API methods behave like on Paper on the main thread and 98.67% on background threads (99.87% and 99.76% without expected differences), and about 20 plugins gave the same results as on Paper.
 
 ## Quick start
 
@@ -37,7 +37,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 3. Start it:
 
 ```bash
-java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.4.1-VERSION.jar nogui
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.4.1-0.1.3.jar nogui
 ```
 
 The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
@@ -46,7 +46,7 @@ Settings, commands and what compatibility mode does are explained in [DOCS.md](D
 > [!TIP]
 > Do many of your players gather in one place? Turn on [lag relief](DOCS.md#recommended-lag-relief). It is the setting that helps most there.
 
-To check that a jar was built here from this source, use `gh attestation verify polyphony-26.4.1-VERSION.jar --repo ChorusMcDev/Polyphony`.
+To check that a jar was built here from this source, use `gh attestation verify polyphony-26.4.1-0.1.3.jar --repo ChorusMcDev/Polyphony`.
 
 ## Comparison
 

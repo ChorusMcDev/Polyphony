@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
+
+> **Beta, not production ready.** Try it on a test server with a copy of your world, and keep backups. Do not use it on a live server yet.
 
 - Runs on Minecraft 26.4.1. This version is still a beta, on Paper too. A world opened with it can not go back to 26.3, and plugins that use server internals need a version for 26.4.1.
 - The spark profiler is gone, as in Canvas for 26.4.1. Canvas' own profiler replaces it.

@@ -1668,7 +1668,7 @@ index 99c3d6c986e6d2c2fe0cdce020ab43a314d668a7..1e167ecff1a0a04bf35455487bce5b8a
 +    // Compat end
  }
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
-index c17cd8960e297d791c4d65b92163a891917e12f1..240e097f1c728f1b3fd32ca3ead9ac496bf45f1e 100644
+index c17cd8960e297d791c4d65b92163a891917e12f1..abc6455fcb2e249545d98ac3da87beab131ec41a 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 @@ -239,6 +239,16 @@ public class CraftWorld extends CraftRegionAccessor implements World {
@@ -1721,7 +1721,7 @@ index c17cd8960e297d791c4d65b92163a891917e12f1..240e097f1c728f1b3fd32ca3ead9ac49
              HumanEntity bukkitEntity = human.getBukkitEntity();
  
              if ((bukkitEntity != null) && (bukkitEntity instanceof Player)) {
-@@ -1183,6 +1205,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+@@ -1183,14 +1205,28 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      public Entity getEntity(UUID uuid) {
          Preconditions.checkArgument(uuid != null, "UUID cannot be null");
          net.minecraft.world.entity.Entity entity = world.getEntity(uuid);
@@ -1729,8 +1729,10 @@ index c17cd8960e297d791c4d65b92163a891917e12f1..240e097f1c728f1b3fd32ca3ead9ac49
          return entity == null ? null : entity.getBukkitEntity();
      }
      // Paper end
-@@ -1191,6 +1214,18 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
      public void save(boolean flush) {
++        org.spigotmc.AsyncCatcher.catchOp("world save"); // Spigot // Compat - the error Paper gives in the background
          io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot save world off global tick"); // Spigot // Canvas - region threading
          this.server.checkSaveState();
 +        // Compat start - saved when this returns, like Paper
@@ -1748,7 +1750,7 @@ index c17cd8960e297d791c4d65b92163a891917e12f1..240e097f1c728f1b3fd32ca3ead9ac49
          // Canvas start - region threading
          final net.minecraft.server.MinecraftServer server = this.server.console;
          net.minecraft.server.commands.SaveAllCommand.saveAllAsync(
-@@ -1936,7 +1971,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+@@ -1936,7 +1972,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      @Override
      public void sendGameEvent(Entity sourceEntity, org.bukkit.GameEvent gameEvent, Vector position) {
          // Folia start - region threading
@@ -1757,7 +1759,7 @@ index c17cd8960e297d791c4d65b92163a891917e12f1..240e097f1c728f1b3fd32ca3ead9ac49
              throw new IllegalStateException("Cannot send game event asynchronously");
          }
          ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.world, position.getX(), position.getZ(), "Cannot send game event asynchronously");
-@@ -2078,10 +2113,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+@@ -2078,10 +2114,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      @Override
      public void getChunkAtAsync(int x, int z, boolean gen, boolean urgent, @NotNull Consumer<? super Chunk> cb) {
          warnUnsafeChunk("getting a faraway chunk async", x, z); // Paper
@@ -1775,7 +1777,7 @@ index c17cd8960e297d791c4d65b92163a891917e12f1..240e097f1c728f1b3fd32ca3ead9ac49
                  cb.accept(chunk == null ? null : new CraftChunk((net.minecraft.world.level.chunk.LevelChunk)chunk));
              }
          );
-@@ -2092,10 +2134,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+@@ -2092,10 +2135,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      public void getChunksAtAsync(int minX, int minZ, int maxX, int maxZ, boolean urgent, Runnable cb) {
          warnUnsafeChunk("getting a faraway chunk async", minX, minZ); // Paper
          warnUnsafeChunk("getting a faraway chunk async", maxX, maxZ); // Paper
