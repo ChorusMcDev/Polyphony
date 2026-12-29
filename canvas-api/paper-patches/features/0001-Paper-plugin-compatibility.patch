@@ -46,11 +46,28 @@ index 0000000000000000000000000000000000000000..b5c039cb00b6ceea90e2fdb187101c56
 +
 +}
 +// Compat end
+diff --git a/src/main/java/org/bukkit/command/SimpleCommandMap.java b/src/main/java/org/bukkit/command/SimpleCommandMap.java
+index fdb0706831628153142c08f3099c22666800f121..f2d56663324c2d0204a37ea625a64a1b2b32a229 100644
+--- a/src/main/java/org/bukkit/command/SimpleCommandMap.java
++++ b/src/main/java/org/bukkit/command/SimpleCommandMap.java
+@@ -44,6 +44,12 @@ public class SimpleCommandMap implements CommandMap {
+         // this.knownCommands.put("bukkit:rl", reload);
+         // register("bukkit", new co.aikar.timings.TimingsCommand("timings"));
+         // Canvas end - region threading
++        // Compat start - like Paper, plugins look them up
++        final ReloadCommand reload = new ReloadCommand("reload");
++        this.knownCommands.put("bukkit:reload", reload);
++        this.knownCommands.put("bukkit:rl", reload);
++        register("bukkit", new co.aikar.timings.TimingsCommand("timings"));
++        // Compat end
+     }
+ 
+     public void setFallbackCommands() {
 diff --git a/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java b/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
-index c53cac5cbaa65a1c984043f69d159118c80fa6dd..9c4f327ea169ae904727914b6c70ec0e305b715a 100644
+index f089e260657e0820f742d57db10674dfaba47583..d1d02f75c803259ec9f5dbf0a35c6e08f4931458 100644
 --- a/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
 +++ b/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
-@@ -69,7 +69,10 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
+@@ -79,7 +79,10 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
          this.jar = jarFile; // Paper - use JarFile provided by SpigotPluginProvider
          this.manifest = jar.getManifest();
          this.url = file.toURI().toURL();
@@ -62,7 +79,7 @@ index c53cac5cbaa65a1c984043f69d159118c80fa6dd..9c4f327ea169ae904727914b6c70ec0e
  
          this.logger = com.destroystokyo.paper.utils.PaperPluginLogger.getLogger(description); // Paper - Register logger early
          // Paper start
-@@ -238,6 +241,12 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
+@@ -257,6 +260,12 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
                  }
  
                  classBytes = org.bukkit.Bukkit.getServer().getUnsafe().processClass(description, path, classBytes); // Paper
@@ -75,7 +92,7 @@ index c53cac5cbaa65a1c984043f69d159118c80fa6dd..9c4f327ea169ae904727914b6c70ec0e
  
                  int dot = name.lastIndexOf('.');
                  if (dot != -1) {
-@@ -257,9 +266,6 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
+@@ -276,9 +285,6 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
                      }
                  }
  

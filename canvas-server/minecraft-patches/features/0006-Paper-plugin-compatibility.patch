@@ -3972,6 +3972,18 @@ index 999a698b1e828be97180271dd5a9605fa5345b84..817e8509f2f9642874a44ddf68446c14
              return false;
          }
          // Canvas end - region threading
+diff --git a/net/minecraft/world/entity/monster/Enderman.java b/net/minecraft/world/entity/monster/Enderman.java
+index 173e0d3113a35d09fe0b0925e769a00196152d10..8718b635a625925e20ff745ced3a7804b540299a 100644
+--- a/net/minecraft/world/entity/monster/Enderman.java
++++ b/net/minecraft/world/entity/monster/Enderman.java
+@@ -311,6 +311,7 @@ public class Enderman extends Monster implements NeutralMob {
+     @VisibleForTesting
+     public boolean teleport(final double x, final double y, final double z) {
+     // Canvas start - region threading
++        if (io.canvasmc.canvas.compat.MainThread.isCurrent()) return this.teleportWith((random, fromX, fromY, fromZ) -> new Vec3(x, y, z)); // Compat - like Paper
+         throw new UnsupportedOperationException("Unsupported in region threading");
+     }
+ 
 diff --git a/net/minecraft/world/entity/projectile/Projectile.java b/net/minecraft/world/entity/projectile/Projectile.java
 index 41ac61ecf6e9667a440dab9650f3bac05881d9ec..6044883d4ee96f95d3c71e3b57561a4d9cce4b81 100644
 --- a/net/minecraft/world/entity/projectile/Projectile.java
