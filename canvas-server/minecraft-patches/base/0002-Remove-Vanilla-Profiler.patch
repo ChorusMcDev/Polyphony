@@ -1009,7 +1009,7 @@ index 8def3ef77b03c88d2a8440736527a2f7b5fc7a9f..868afe62e8126633067d7b33f0f107e8
              for (Entity passenger : entity.getPassengers()) {
                  this.tickPassenger(entity, passenger, isActive); // Paper - EAR 2
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index ce1a435ffcb4cbf106f76fcf8068d2ea14d967cd..6cff3a8029f17c0ec9273b28f612721fa60822bf 100644
+index 27025ef3f0acb5a5be530ac0dde079fcdb9af34d..1dde3fa98c45d577916bbf77d02f4f5105a95d29 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -111,8 +111,6 @@ import net.minecraft.util.ProblemReporter;
@@ -1021,7 +1021,7 @@ index ce1a435ffcb4cbf106f76fcf8068d2ea14d967cd..6cff3a8029f17c0ec9273b28f612721f
  import net.minecraft.world.Container;
  import net.minecraft.world.Difficulty;
  import net.minecraft.world.InteractionHand;
-@@ -1595,19 +1593,14 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1608,19 +1606,14 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          this.portalProcess = null; // SPIGOT-7785: there is no need to carry this over as it contains the old world/location and we might run into trouble if there is a portal in the same spot in both worlds
          oldLevel.removePlayerImmediately(this, Entity.RemovalReason.CHANGED_DIMENSION);
          this.unsetRemoved();
@@ -1042,7 +1042,7 @@ index ce1a435ffcb4cbf106f76fcf8068d2ea14d967cd..6cff3a8029f17c0ec9273b28f612721f
          this.stopUsingItem();
          this.connection.send(new ClientboundPlayerAbilitiesPacket(this.getAbilities()));
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index e40ee5e67cd423e36dda489cfcc5ffca2956a66e..b328b14919e837546b5e7081ed6e239e4486ee53 100644
+index 4225e2f9e5f3e8cc68683fa5e256aac86d828c69..b02c01aaf4d2e224a40c02a7f5c5d6c863fd0f0b 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 @@ -26,7 +26,6 @@ import net.minecraft.server.level.ClientInformation;
@@ -1053,7 +1053,7 @@ index e40ee5e67cd423e36dda489cfcc5ffca2956a66e..b328b14919e837546b5e7081ed6e239e
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -254,7 +253,6 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -261,7 +260,6 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
      }
  
      protected void keepConnectionAlive() {
@@ -1061,7 +1061,7 @@ index e40ee5e67cd423e36dda489cfcc5ffca2956a66e..b328b14919e837546b5e7081ed6e239e
          long now = Util.getMillis();
          // Paper start - improve keepalives
          if (this.checkIfClosed(now)) {
-@@ -275,8 +273,6 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -282,8 +280,6 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
                  // Paper end - improve keepalives
              }
          }
@@ -2106,7 +2106,7 @@ index e6f3961f1573dffef51b8ee724a52800c8a6004b..ace1dd209f22b6662454f84695b05492
              level.onReputationEvent(ReputationEventType.TRADE, this.lastTradedPlayer, this);
              level.broadcastEntityEvent(this, EntityEvent.VILLAGER_HAPPY);
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 449aa0b11c71245b461587576a6240b5d567841d..350c8841974e0eeff44f7de4a2744669913d6753 100644
+index 98ba6bcda14f48d4a1736fbfd10188be76c9c192..069cc60104cbdf8cb3d8fd466567a4cb1cacc046 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -37,7 +37,6 @@ import net.minecraft.util.Continuation;
@@ -2133,7 +2133,7 @@ index 449aa0b11c71245b461587576a6240b5d567841d..350c8841974e0eeff44f7de4a2744669
          final List<Entity> ret = new java.util.ArrayList<>();
  
          ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getHardCollidingEntities(entity, box, ret, predicate);
-@@ -1780,7 +1777,6 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1785,7 +1782,6 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
  
      @Override
      public List<Entity> getEntities(final @Nullable Entity except, final AABB bb, final Predicate<? super Entity> selector) {
@@ -2141,7 +2141,7 @@ index 449aa0b11c71245b461587576a6240b5d567841d..350c8841974e0eeff44f7de4a2744669
          // Paper start - rewrite chunk system
          final List<Entity> ret = new java.util.ArrayList<>();
  
-@@ -1809,8 +1805,6 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1814,8 +1810,6 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
      public <T extends Entity> void getEntities(final EntityTypeTest<Entity, T> entityTypeTest,
                                                 final AABB boundingBox, final Predicate<? super T> predicate,
                                                 final List<? super T> into, final int maxCount) {
@@ -2150,7 +2150,7 @@ index 449aa0b11c71245b461587576a6240b5d567841d..350c8841974e0eeff44f7de4a2744669
          if (entityTypeTest instanceof net.minecraft.world.entity.EntityType<T> byType) {
              if (maxCount != Integer.MAX_VALUE) {
                  ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(byType, boundingBox, into, predicate, maxCount);
-@@ -1895,7 +1889,6 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1900,7 +1894,6 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
      // Paper end - rewrite chunk system
  
      public <T extends Entity> boolean hasEntities(final EntityTypeTest<Entity, T> type, final AABB bb, final Predicate<? super T> selector) {
@@ -2191,7 +2191,7 @@ index 06c63a3429d010546c8b9de610cbae7bf6bb6935..9908d7a3994bad31d2cb140dbcd28478
  
      // Paper start - Add mobcaps commands
 diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
-index caef5b77aaa5160feab05bdd662151b6349c460c..3c96998fbb6b81a960b20c890f14a386bda44917 100644
+index 6ace57586b3ed59716854eb5d5f7d8211187206b..2a3b149b4135f2400ebe3d2a06eb5e78b1393451 100644
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
 @@ -13,8 +13,6 @@ import net.minecraft.server.level.ServerLevel;

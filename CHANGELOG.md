@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+- Ten more fixes from Paper for 26.3.
 - When a player is kicked because of a keepalive timeout, a second line in the log says where it got stuck: on the server, on the way to the client, or at the client.
+- When a start fails, for example because the port is in use, the server exits like Paper does. Before, the process stayed and a panel did not start it again.
+- After a crash, force loaded chunks, the world border, raids and data that plugins keep in a world are as they were at the last save. Before, only a clean stop saved them. Without a plugin in compatibility mode this covers only force loaded chunks.
+- `/save-all flush` writes to disk once at the end instead of once per region, no longer blocks the server while it waits, and only reports success when every region is saved. Two saves at the same time no longer skip regions.
 
 ## 0.1.2
 

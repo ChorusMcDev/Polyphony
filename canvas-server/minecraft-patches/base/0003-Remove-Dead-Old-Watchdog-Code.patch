@@ -5,7 +5,7 @@ Subject: [PATCH] Remove Dead Old Watchdog Code
 
 
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 76596e87945f0b95af8032338a64817a8faed4d0..e33ccb8d80c8e51596d107142e5d3aa1f353c8d7 100644
+index e35c4e25a5fc65750a7f8115c8fb5e9083700c95..d92123ac1fd0e422f39811c4abdb4c2a26f27401 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
 @@ -618,13 +618,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {

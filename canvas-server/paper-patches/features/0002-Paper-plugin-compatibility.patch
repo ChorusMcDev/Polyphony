@@ -1656,7 +1656,7 @@ index 99c3d6c986e6d2c2fe0cdce020ab43a314d668a7..1e167ecff1a0a04bf35455487bce5b8a
 +    // Compat end
  }
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
-index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..a968a640d0e055576ebd741a9d23731061773093 100644
+index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..b3e379f93c675a9bedee3a1f25de33bda0c1e9df 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
 @@ -241,6 +241,16 @@ public class CraftWorld extends CraftRegionAccessor implements World {
@@ -1717,7 +1717,7 @@ index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..a968a640d0e055576ebd741a9d237310
          return entity == null ? null : entity.getBukkitEntity();
      }
      // Paper end
-@@ -1208,6 +1231,18 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+@@ -1208,12 +1231,23 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      public void save(boolean flush) {
          org.spigotmc.AsyncCatcher.catchOp("world save"); // Spigot
          this.server.checkSaveState();
@@ -1734,9 +1734,19 @@ index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..a968a640d0e055576ebd741a9d237310
 +        }
 +        // Compat end
          // Canvas start - region threading
-         this.world.regioniser.computeForAllRegionsUnsynchronised((region) -> {
-             region.getData().canvas$saveAllTicket.propagate(
-@@ -1948,7 +1983,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+-        this.world.regioniser.computeForAllRegionsUnsynchronised((region) -> {
+-            region.getData().canvas$saveAllTicket.propagate(
+-                new io.canvasmc.canvas.threadedregions.ticket.SaveAllTicket(() -> {}, (thrown) -> net.minecraft.server.MinecraftServer.LOGGER.error("Failed to save region", thrown), flush)
+-            );
+-        });
++        // Compat start - from Canvas for 26.4 (#384): flush once at the end, not for every region
++        final net.minecraft.server.MinecraftServer server = this.server.console;
++        net.minecraft.server.commands.SaveAllCommand.saveAllAsync(server.createCommandSourceStack().withSuppressedOutput(), server, this.world, flush);
++        // Compat end
+         // Canvas end - region threading
+     }
+ 
+@@ -1948,7 +1982,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      @Override
      public void sendGameEvent(Entity sourceEntity, org.bukkit.GameEvent gameEvent, Vector position) {
          // Folia start - region threading
@@ -1745,7 +1755,7 @@ index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..a968a640d0e055576ebd741a9d237310
              throw new IllegalStateException("Cannot send game event asynchronously");
          }
          ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.world, position.getX(), position.getZ(), "Cannot send game event asynchronously");
-@@ -2090,10 +2125,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+@@ -2090,10 +2124,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      @Override
      public void getChunkAtAsync(int x, int z, boolean gen, boolean urgent, @NotNull Consumer<? super Chunk> cb) {
          warnUnsafeChunk("getting a faraway chunk async", x, z); // Paper
@@ -1763,7 +1773,7 @@ index fc0c267e7e5e2719ca0f54a9177d5ca840805d98..a968a640d0e055576ebd741a9d237310
                  cb.accept(chunk == null ? null : new CraftChunk((net.minecraft.world.level.chunk.LevelChunk)chunk));
              }
          );
-@@ -2104,10 +2146,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+@@ -2104,10 +2145,17 @@ public class CraftWorld extends CraftRegionAccessor implements World {
      public void getChunksAtAsync(int minX, int minZ, int maxX, int maxZ, boolean urgent, Runnable cb) {
          warnUnsafeChunk("getting a faraway chunk async", minX, minZ); // Paper
          warnUnsafeChunk("getting a faraway chunk async", maxX, maxZ); // Paper

@@ -5,7 +5,7 @@ Subject: [PATCH] Batch Connection Packet Writes
 
 
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 9c83ad4d41a8b97331c94e3ea260e04096caca5b..844fd1d17990741202e0797f119642aacca0e475 100644
+index ec606eba5c9acf45b8d562a563bbd5be2d8ff749..887ba21b2502ac04b0ca367a5157555277fa55c2 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
 @@ -444,6 +444,12 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
@@ -146,10 +146,10 @@ index 9c83ad4d41a8b97331c94e3ea260e04096caca5b..844fd1d17990741202e0797f119642aa
          private final Packet<?> packet;
  
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index 41b0007c597bf3faea90284a21e7ea2ab19910e4..b1c2498208cd6eb8852dd6b634bb798fc3a3c181 100644
+index e1fa3ef036220038f00eafbbc5767e95c12966a9..efc4fff5f10c23db4f7af0a4ed5aa6944c4fcf65 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -331,7 +331,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -338,7 +338,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
          // Canvas end - region threading
  
          try {
