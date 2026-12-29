@@ -1,6 +1,7 @@
 package io.canvasmc.canvas.util.version;
 
 import com.destroystokyo.paper.util.VersionFetcher;
+import io.canvasmc.amethyst.environment.HostProbe;
 import io.papermc.paper.ServerBuildInfo;
 import io.papermc.paper.ServerBuildInfoImpl;
 import java.lang.management.ManagementFactory;
@@ -14,7 +15,6 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
-import oshi.SystemInfo;
 
 import static net.kyori.adventure.text.Component.text;
 
@@ -34,6 +34,8 @@ public class CanvasVersionFetcher implements VersionFetcher {
     private static final TextColor SECONDARY = TextColor.color(234, 184, 238);
     private static final TextColor INFORMATION = TextColor.color(247, 239, 196);
     private static final TextColor LIST = TextColor.color(107, 63, 151);
+
+    private static final String CPU_NAME = HostProbe.cpuModel();
 
     @Override
     public long getCacheTime() {
@@ -161,7 +163,7 @@ public class CanvasVersionFetcher implements VersionFetcher {
         }
 
         builder.append(text("CPU ", PRIMARY));
-        builder.append(text(new SystemInfo().getHardware().getProcessor().getProcessorIdentifier().getName(), SECONDARY));
+        builder.append(text(CPU_NAME, SECONDARY));
         builder.append(text(" (", PRIMARY));
         builder.append(text(Runtime.getRuntime().availableProcessors(), INFORMATION));
         builder.append(text(")\n", PRIMARY));

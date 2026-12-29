@@ -7,7 +7,7 @@
 
 <p align="center"><b>Your Paper plugins, on a server that uses all your cores.</b></p>
 
-<p align="center">Minecraft 26.3 · Java 25 · GPL-3.0 · made for the Chorus network</p>
+<p align="center">Minecraft 26.4.1 (beta) · Java 25 · GPL-3.0 · made for the Chorus network</p>
 
 <p align="center">
   <a href="https://github.com/ChorusMcDev/Polyphony/releases"><img src="https://img.shields.io/github/v/release/ChorusMcDev/Polyphony?include_prereleases&label=download" alt="Newest release"></a>
@@ -27,6 +27,9 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 - **Help for crowded places:** optional [lag relief](DOCS.md#recommended-lag-relief) took one overloaded region from 12 to 20 TPS. Off by default, since 0.1.1
 - **Old clients:** 1.8.8, 1.12.2 and 1.21.4 tested through ViaVersion, ViaBackwards and ViaRewind
 
+> [!WARNING]
+> This is the branch for Minecraft 26.4.1, which is still a beta. There is no release of it yet, so you have to [build it](#build). The numbers below were measured on 26.3, whose branch is [`main`](https://github.com/ChorusMcDev/Polyphony/tree/main).
+
 ## Quick start
 
 1. Install Java 25, for example [Eclipse Temurin](https://adoptium.net/temurin/releases/?version=25). OpenJ9 does not work.
@@ -34,7 +37,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 3. Start it:
 
 ```bash
-java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.2.jar nogui
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.4.1-VERSION.jar nogui
 ```
 
 The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
@@ -43,7 +46,7 @@ Settings, commands and what compatibility mode does are explained in [DOCS.md](D
 > [!TIP]
 > Do many of your players gather in one place? Turn on [lag relief](DOCS.md#recommended-lag-relief). It is the setting that helps most there.
 
-To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.2.jar --repo ChorusMcDev/Polyphony`.
+To check that a jar was built here from this source, use `gh attestation verify polyphony-26.4.1-VERSION.jar --repo ChorusMcDev/Polyphony`.
 
 ## Comparison
 
@@ -54,7 +57,7 @@ As of December 25, 2026. The columns for the other projects come from their own 
 | | Paper | Folia | Canvas | ShreddedPaper | **Polyphony** |
 |---|---|---|---|---|---|
 | Based on | Spigot | Paper | Folia, takes updates directly from Paper | Purpur | Canvas |
-| Newest Minecraft version in the source | 26.4.1 (beta) | 26.3 | 26.3 (26.4 in development) | 26.3 | 26.3 |
+| Newest Minecraft version in the source | 26.4.1 (beta) | 26.3 | 26.3 (26.4 in development) | 26.3 | 26.4.1 (beta) |
 | Maturity | The standard, very widely used | Released, for servers set up for it | Released, for servers already on Folia | Calls itself a public beta | **Beta, not production ready** |
 | Meant for | Almost every server | Many players spread far apart | Folia servers that want more fixes and options | Paper servers that need more threads | Paper servers that want regions and keep their plugins |
 
@@ -87,7 +90,7 @@ As of December 25, 2026. The columns for the other projects come from their own 
 |---|---|---|---|---|---|
 | Purpur gameplay options | ❌ | ❌ | ⚠️ A few | ✅ | ⚠️ The ones from Canvas |
 | Fixes for vanilla bugs | Paper's | Paper's | Paper's and 16 optional ones | Paper's and Purpur's | Same as Canvas |
-| Profiling single regions | – | Own profiler | spark | Not documented | spark, from Canvas |
+| Profiling single regions | – | Own profiler | spark | Not documented | Canvas' own profiler |
 | License | GPL-3.0, parts MIT | GPL-3.0 | GPL-3.0 | GPL-3.0 | GPL-3.0 |
 
 ### Measured: Polyphony against Paper

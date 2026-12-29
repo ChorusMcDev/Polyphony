@@ -6,7 +6,7 @@ The most useful report is a plugin that works on Paper and not on Polyphony. Ple
 
 1. The output of `/version`
 2. The plugin and its version
-3. What you did, what happened, and what happens on Paper 26.3
+3. What you did, what happened, and what happens on Paper 26.4.1
 4. The full error from `logs/latest.log`, if there is one
 
 If it also happens on Canvas without our compatibility mode, it is probably a Canvas bug. Tell us first, and we pass it on if needed.

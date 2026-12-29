@@ -8,7 +8,7 @@ import io.canvasmc.canvas.status.StatusView;
 import java.util.Arrays;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
@@ -27,8 +27,8 @@ public class PluginSubCommand implements SubCommand {
         return base.executes(context -> {
             context.getSource().sendFailure(Component.literal("Which one? /polyphony plugin <name>"));
             return 0;
-        }).then(argument("name", StringArgumentType.greedyString())
-            .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+        }).then(argument("name", net.minecraft.commands.arguments.StringArgument.greedyString())
+            .suggests((context, builder) -> SuggestionContext.suggest(
                 Arrays.stream(Bukkit.getPluginManager().getPlugins()).map(Plugin::getName), builder))
             .executes(context -> {
                 StatusView.plugin(context.getSource().getBukkitSender(), StringArgumentType.getString(context, "name"));

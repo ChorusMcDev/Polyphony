@@ -1,6 +1,5 @@
 package io.canvasmc.canvas.compat;
 
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.context.CommandContextBuilder;
@@ -97,10 +96,19 @@ public final class LegacyCallbacks {
         if (!MainThread.isActive() || context.getNodes().isEmpty()) {
             return false;
         }
-        return isLegacyCommand(context.getNodes().get(0).getNode(), context.getCommand());
+        return isLegacyCommand(registered(context.getNodes().get(0).getNode()), context.getCommand());
     }
 
-    /** The command behind a node, if it is not one of brigadier. The dispatcher of the server has plain copies of such nodes. */
+    /** Commands are parsed with copies of the nodes, which don't know whose command they are. This finds the registered one. */
+    static com.mojang.brigadier.tree.CommandNode<?> registered(final com.mojang.brigadier.tree.CommandNode<?> node) {
+        if ((Object) node instanceof BukkitCommandNode || node.wrappedCached != null || node.apiCommandMeta != null) {
+            return node;
+        }
+        final com.mojang.brigadier.tree.CommandNode<?> found = net.minecraft.server.MinecraftServer.getServer().getCommands().upstreamDispatcher.getRoot().getChild(node.getName());
+        return found == null ? node : found;
+    }
+
+    /** The command behind a registered node, if it is not one of brigadier. */
     static @Nullable Command bukkitCommand(final com.mojang.brigadier.tree.CommandNode<?> node) {
         final Object original = (Object) node instanceof BukkitCommandNode ? node : node.wrappedCached;
         return original instanceof BukkitCommandNode bukkit ? bukkit.getBukkitCommand() : null;
@@ -120,7 +128,7 @@ public final class LegacyCallbacks {
         if (!isLegacyCommand(context)) {
             return task.get();
         }
-        final com.mojang.brigadier.tree.CommandNode<?> root = context.getNodes().get(0).getNode();
+        final com.mojang.brigadier.tree.CommandNode<?> root = registered(context.getNodes().get(0).getNode());
         return LegacyCallbacks.<T, E>call("/" + root.getName(), commandPlugin(root, context.getCommand()), task);
     }
 
@@ -137,18 +145,29 @@ public final class LegacyCallbacks {
     }
 
     /** Suggestion providers of legacy commands run on the main thread, like their executors. */
-    public static <S> CompletableFuture<Suggestions> suggest(final CommandDispatcher<S> dispatcher, final ParseResults<S> parse, final int cursor) {
-        CommandContextBuilder<S> context = parse.getContext();
+    public static CompletableFuture<Suggestions> suggest(final ParseResults<?> parse, final java.util.function.Supplier<CompletableFuture<Suggestions>> compute) {
+        CommandContextBuilder<?> context = parse.getContext();
         while (context.getChild() != null) {
             context = context.getChild();
         }
         final boolean legacy = MainThread.isActive() && !context.getNodes().isEmpty()
-            && isLegacyCommand(context.getNodes().get(0).getNode(), context.getCommand());
-        return LegacyCallbacks.<CompletableFuture<Suggestions>, RuntimeException>call(legacy, () -> dispatcher.getCompletionSuggestions(parse, cursor));
+            && isLegacyCommand(registered(context.getNodes().get(0).getNode()), registeredExecutor(context));
+        return LegacyCallbacks.<CompletableFuture<Suggestions>, RuntimeException>call(legacy, compute::get);
     }
 
-    public static <S> CompletableFuture<Suggestions> suggest(final CommandDispatcher<S> dispatcher, final ParseResults<S> parse) {
-        return suggest(dispatcher, parse, parse.getReader().getTotalLength());
+    /** The nodes for suggestions only have a placeholder as their executor. */
+    private static @Nullable Object registeredExecutor(final CommandContextBuilder<?> context) {
+        if (!((Object) context.getRootNode() instanceof com.mojang.brigadier.tree.RootCommandNode)) {
+            return context.getCommand();
+        }
+        com.mojang.brigadier.tree.CommandNode<?> node = net.minecraft.server.MinecraftServer.getServer().getCommands().upstreamDispatcher.getRoot();
+        for (final com.mojang.brigadier.context.ParsedCommandNode<?> parsed : context.getNodes()) {
+            node = node.getChild(parsed.getNode().getName());
+            if (node == null) {
+                return context.getCommand();
+            }
+        }
+        return node.getCommand();
     }
 
     /** The messenger is API code and cannot do this itself. */

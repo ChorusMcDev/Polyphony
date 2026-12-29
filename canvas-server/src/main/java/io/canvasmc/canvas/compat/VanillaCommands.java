@@ -1,9 +1,9 @@
 package io.canvasmc.canvas.compat;
 
-import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.tree.CommandNode;
 import java.util.Set;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.ParseBox;
 import net.minecraft.network.chat.Component;
 import org.bukkit.command.PluginIdentifiableCommand;
 
@@ -24,11 +24,11 @@ public final class VanillaCommands {
     private VanillaCommands() {}
 
     /** @return whether the command was handled here: refused, or run on the main thread */
-    public static boolean intercept(final ParseResults<CommandSourceStack> command, final Runnable perform) {
-        if (command.getContext().getNodes().isEmpty()) {
+    public static boolean intercept(final ParseBox.Result command, final CommandSourceStack source, final Runnable perform) {
+        if (command.isEmpty()) {
             return false;
         }
-        final CommandNode<CommandSourceStack> node = command.getContext().getNodes().get(0).getNode();
+        final CommandNode<?> node = LegacyCallbacks.registered(command.parseResults.getContext().getNodes().get(0).getNode());
         if (LegacyCallbacks.bukkitCommand(node) instanceof PluginIdentifiableCommand) {
             return false;
         }
@@ -40,7 +40,7 @@ public final class VanillaCommands {
             if (!LEGACY_ONLY.contains(name)) {
                 return false;
             }
-            command.getContext().getSource().sendFailure(Component.literal("/" + name + " only works while a plugin without Folia support is loaded"));
+            source.sendFailure(Component.literal("/" + name + " only works while a plugin without Folia support is loaded"));
             return true;
         }
         if (!PAUSING.contains(name)) {
