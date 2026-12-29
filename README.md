@@ -27,6 +27,9 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 - **Help for crowded places:** optional [lag relief](DOCS.md#recommended-lag-relief) took one overloaded region from 12 to 20 TPS. Off by default, since 0.1.1
 - **Old clients:** 1.8.8, 1.12.2 and 1.21.4 tested through ViaVersion, ViaBackwards and ViaRewind
 
+> [!NOTE]
+> This is the branch for Minecraft 26.3. The newest version is on [`main`](https://github.com/ChorusMcDev/Polyphony/tree/main).
+
 ## Quick start
 
 1. Install Java 25, for example [Eclipse Temurin](https://adoptium.net/temurin/releases/?version=25). OpenJ9 does not work.
@@ -34,7 +37,7 @@ Normally that means giving up most of your plugins. Polyphony has a compatibilit
 3. Start it:
 
 ```bash
-java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.2.jar nogui
+java -Xms4G -Xmx4G --add-modules=jdk.incubator.vector -jar polyphony-26.3-0.1.3.jar nogui
 ```
 
 The first start downloads the original server from Mojang, so it needs internet. Accept the EULA in `eula.txt` and start it again.
@@ -43,7 +46,7 @@ Settings, commands and what compatibility mode does are explained in [DOCS.md](D
 > [!TIP]
 > Do many of your players gather in one place? Turn on [lag relief](DOCS.md#recommended-lag-relief). It is the setting that helps most there.
 
-To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.2.jar --repo ChorusMcDev/Polyphony`.
+To check that a jar was built here from this source, use `gh attestation verify polyphony-26.3-0.1.3.jar --repo ChorusMcDev/Polyphony`.
 
 ## Comparison
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
+
+> **Beta, not production ready.** Try it on a test server with a copy of your world, and keep backups. Do not use it on a live server yet.
 
 - Ten more fixes from Paper for 26.3.
 - When a player is kicked because of a keepalive timeout, a second line in the log says where it got stuck: on the server, on the way to the client, or at the client.
