@@ -7,11 +7,14 @@ public final class Events {
     private Events() {}
 
     public static boolean listened(final HandlerList... events) {
-        if (MainThread.isActive()) {
-            for (final HandlerList event : events) {
-                if (event.getRegisteredListeners().length != 0) {
-                    return true;
-                }
+        return MainThread.isActive() && hasListeners(events);
+    }
+
+    /** For events that need no synchronous code, so they also fire when every plugin supports Folia. */
+    public static boolean hasListeners(final HandlerList... events) {
+        for (final HandlerList event : events) {
+            if (event.getRegisteredListeners().length != 0) {
+                return true;
             }
         }
         return false;
