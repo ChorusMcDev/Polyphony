@@ -841,7 +841,7 @@ index ccfbec958e65b8cccabd5d6421ab9de50d00bd17..678cde052d874e9497fb2e333ac436ff
              return null;
          }
 diff --git a/io/papermc/paper/threadedregions/RegionizedServer.java b/io/papermc/paper/threadedregions/RegionizedServer.java
-index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a12912da5a46ae7bc36a7b48248096caf6968f6c 100644
+index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..e7fcb59c68dc1a4b6344974f3007b5eb6d48f360 100644
 --- a/io/papermc/paper/threadedregions/RegionizedServer.java
 +++ b/io/papermc/paper/threadedregions/RegionizedServer.java
 @@ -106,7 +106,7 @@ public final class RegionizedServer {
@@ -948,7 +948,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a12912da5a46ae7bc36a7b48248096ca
  
          // clock tick
          this.tickClocks();
-@@ -318,6 +366,34 @@ public final class RegionizedServer {
+@@ -318,6 +366,35 @@ public final class RegionizedServer {
              minecraftServer.jsonRpcServer.tick();
          }
          // Canvas end - region threading
@@ -969,6 +969,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a12912da5a46ae7bc36a7b48248096ca
 +            && io.canvasmc.canvas.compat.Events.listened(org.bukkit.event.world.WorldSaveEvent.getHandlerList())) {
 +            io.canvasmc.canvas.compat.MainThread.run(() -> {
 +                for (final ServerLevel world : this.worlds) {
++                    if (world.canvas$unloadTicket.isPresent()) continue; // its own unload saves and closes it
 +                    if (world.paperConfig().chunks.autoSaveInterval.value() > 0) {
 +                        world.saveIncrementally(true);
 +                    }
@@ -983,7 +984,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a12912da5a46ae7bc36a7b48248096ca
      }
      // Canvas start - region threading
  
-@@ -445,7 +521,13 @@ public final class RegionizedServer {
+@@ -445,7 +522,13 @@ public final class RegionizedServer {
  
              // note: wandering trader data is regionized now, can't autosave
  
@@ -998,7 +999,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a12912da5a46ae7bc36a7b48248096ca
                  final ObjectArrayList<Class<? extends SavedData>> toSave = new ObjectArrayList<>();
  
                  // only should be autosaved here if worlds have independent time
-@@ -470,6 +552,8 @@ public final class RegionizedServer {
+@@ -470,6 +553,8 @@ public final class RegionizedServer {
                      toSave.add(GameRuleMap.class);
                  }
  
@@ -1007,7 +1008,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a12912da5a46ae7bc36a7b48248096ca
                  // note: the dragon fight is autosaved on the region owning the fight in question.
                  //       this is because this is specific per-dimension and is also region-specific
                  //       in that dimension to a single region, and is ticked there too, so no point
-@@ -517,7 +601,24 @@ public final class RegionizedServer {
+@@ -517,7 +602,24 @@ public final class RegionizedServer {
          return false;
      }
  
@@ -1032,7 +1033,7 @@ index f8ab6d56859d5605f6e15a8d12d737cce8fc2cae..a12912da5a46ae7bc36a7b48248096ca
          final List<Connection> connections = new ArrayList<>(this.connections);
          Collections.shuffle(connections); // shuffle to prevent people from "gaming" the server by re-logging
          for (final Connection conn : connections) {
-@@ -662,7 +763,7 @@ public final class RegionizedServer {
+@@ -662,7 +764,7 @@ public final class RegionizedServer {
      private void tickTime(final ServerLevel world, final long tickCount) {
          if (!getGlobalTickData().getTickManager().doesRunGameElements()) return; // Canvas - region threading
          if (world.tickTime) {
@@ -1397,7 +1398,7 @@ index e95618f689e237d4915647a148ca66430f090ad6..f20d7eae259cd1d25aa920f39995c163
          if (this.runner != null) {
              this.state = GameTestTicker.State.RUNNING;
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 887ba21b2502ac04b0ca367a5157555277fa55c2..01ed4d0ec56a6912a529ab77fbbe5fa210cb65ab 100644
+index 887ba21b2502ac04b0ca367a5157555277fa55c2..73aaa999a5cdba1302cded3d4cdc94e887305148 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
 @@ -126,6 +126,30 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
@@ -1439,6 +1440,51 @@ index 887ba21b2502ac04b0ca367a5157555277fa55c2..01ed4d0ec56a6912a529ab77fbbe5fa2
              PacketListener packetListener = this.packetListener;
              if (packetListener == null) {
                  throw new IllegalStateException("Received a packet before the packet listener was initialized");
+@@ -638,7 +663,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+ 
+                 // note: other actions MUST end the batch, so ordering is kept properly
+ 
+-                final boolean inEventLoop = this.channel.eventLoop().inEventLoop();
++                final boolean inEventLoop = this.channel.eventLoop().inEventLoop() && !this.compat$hasEarlierWrites(); // Compat
+                 it.unimi.dsi.fastutil.objects.ObjectArrayList<WrappedConsumer> batch = null;
+                 try {
+                     WrappedConsumer holder;
+@@ -689,23 +714,27 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     }
+     // Canvas start - batch queued packet writes
+ 
+-    private void submitBatch(final it.unimi.dsi.fastutil.objects.ObjectArrayList<WrappedConsumer> batch) {
+-        if (batch.size() == 1) {
+-
+-            // sendPacket and flush actions schedule onto the event loop
+-            // themselves, so no point in scheduling here
++    // Compat start - a plugin that sends from its channel handler is on the event loop. Writing the queue right there overtook the batches
++    // that still wait for the event loop: a respawning player got the inventory before the respawn packet, and the client threw it away
++    private final java.util.concurrent.atomic.AtomicInteger compat$submittedBatches = new java.util.concurrent.atomic.AtomicInteger();
+ 
+-            batch.getFirst().accept(this);
+-            return;
+-        }
++    /** Only during play. Before that the protocol changes right after a packet, so that packet can not wait. */
++    private boolean compat$hasEarlierWrites() {
++        return this.compat$submittedBatches.get() != 0 && this.packetListener instanceof net.minecraft.server.network.ServerGamePacketListenerImpl;
++    }
++    // Compat end
+ 
++    private void submitBatch(final it.unimi.dsi.fastutil.objects.ObjectArrayList<WrappedConsumer> batch) {
+         // on the event loop, sendPacket and flush run immediately, so we
+         // schedule here, and run them all in order
+ 
++        this.compat$submittedBatches.getAndIncrement(); // Compat
+         this.channel.eventLoop().execute(() -> {
++            try { // Compat
+             for (final WrappedConsumer wrappedConsumer : batch) {
+                 wrappedConsumer.accept(this);
+             }
++            } finally { this.compat$submittedBatches.getAndDecrement(); } // Compat
+         });
+     }
+     // Canvas end - batch queued packet writes
 diff --git a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java b/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
 index 66ae8886e9abe1782219ef473423790619fe3cea..8532d011d91def20b34ab60388070f887b8d46ba 100644
 --- a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
@@ -1453,7 +1499,7 @@ index 66ae8886e9abe1782219ef473423790619fe3cea..8532d011d91def20b34ab60388070f88
                  this.attributes.add(
                      new ClientboundUpdateAttributesPacket.AttributeSnapshot(
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index b2ed2ad36718fa31244a63e294247508340a3683..16d85e31ef4597b89fe4e2a6db85add41f04a5d9 100644
+index b2ed2ad36718fa31244a63e294247508340a3683..753066caf333ac9fd3bd13e29b6f47ba570e547a 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
 @@ -217,7 +217,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
@@ -1598,7 +1644,15 @@ index b2ed2ad36718fa31244a63e294247508340a3683..16d85e31ef4597b89fe4e2a6db85add4
      }
  
      protected void setId(final String serverId) {
-@@ -2224,7 +2264,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1952,6 +1992,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
+         newLevels.remove(level.dimension());
+         this.levels = Collections.unmodifiableMap(newLevels);
++        io.papermc.paper.threadedregions.RegionizedServer.getInstance().worlds.remove(level); // Compat - plugins that unload worlds themselves only know this list, and a closed world must not be ticked or saved
+     }
+     // CraftBukkit end
+ 
+@@ -2224,7 +2265,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
      }
  
      public int getTickCount() {
@@ -1607,7 +1661,7 @@ index b2ed2ad36718fa31244a63e294247508340a3683..16d85e31ef4597b89fe4e2a6db85add4
      }
  
      public boolean isUnderSpawnProtection(final ServerLevel level, final BlockPos pos, final Player player) {
-@@ -2283,6 +2323,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2283,6 +2324,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
  
      @Override
      public void executeIfPossible(final Runnable command) {
@@ -1615,7 +1669,7 @@ index b2ed2ad36718fa31244a63e294247508340a3683..16d85e31ef4597b89fe4e2a6db85add4
          if (true) throw new UnsupportedOperationException("Unsupported in region threading"); // Folia - region threading
          if (this.isStopped()) {
              throw new io.papermc.paper.util.ServerStopRejectedExecutionException("Server already shutting down"); // Paper - do not prematurely disconnect players on stop
-@@ -2337,13 +2378,23 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2337,13 +2379,23 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
          final Collection<String> packsToEnable, final io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause cause
      ) {
          // Paper end - Add ServerResourcesReloadedEvent
@@ -1640,7 +1694,7 @@ index b2ed2ad36718fa31244a63e294247508340a3683..16d85e31ef4597b89fe4e2a6db85add4
              )
              .thenCompose(
                  packsToLoad -> {
-@@ -2357,7 +2408,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2357,7 +2409,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                              this.isDedicatedServer() ? Commands.CommandSelection.DEDICATED : Commands.CommandSelection.INTEGRATED,
                              this.getFunctionCompilationPermissions(),
                              this.executor,
@@ -1649,7 +1703,7 @@ index b2ed2ad36718fa31244a63e294247508340a3683..16d85e31ef4597b89fe4e2a6db85add4
                              , io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.RELOAD // Paper - add registrar event cause
                          )
                          .whenComplete((unit, throwable) -> {
-@@ -2377,7 +2428,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2377,7 +2429,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                  this.worldData.setDataConfiguration(newConfig);
                  this.resources.managers.updateComponentsAndStaticRegistryTags();
                  this.resources.managers.getRecipeManager().finalizeRecipeLoading(this.worldData.enabledFeatures());
@@ -1658,7 +1712,7 @@ index b2ed2ad36718fa31244a63e294247508340a3683..16d85e31ef4597b89fe4e2a6db85add4
                  // Paper start - we don't need to save everything, just advancements
                  // this.getPlayerList().saveAll();
                  for (final ServerPlayer player : this.getPlayerList().getPlayers()) {
-@@ -2398,7 +2449,24 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2398,7 +2450,24 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                  this.server.syncCommands(); // Refresh commands after event
                  // Paper end
                  new io.papermc.paper.event.server.ServerResourcesReloadedEvent(cause).callEvent(); // Paper - Add ServerResourcesReloadedEvent; fire after everything has been reloaded
@@ -3087,7 +3141,7 @@ index 16925b2ed90090bba23cd375595af6747ebfb0a7..e4d54f039311ff3bdfee3a91b4bf2289
  
          @Override
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 200a42fe944382c7d68dea8e055643d8c55f6a31..6413c130c17aa90810f6496f036761afac5ee542 100644
+index 200a42fe944382c7d68dea8e055643d8c55f6a31..a5b99678402fd18cab3b07e9e1c658c86f4080f0 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -700,12 +700,12 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -3157,8 +3211,8 @@ index 200a42fe944382c7d68dea8e055643d8c55f6a31..6413c130c17aa90810f6496f036761af
                  reason
              );
              respawnEvent.callEvent();
-+            // Compat start - legacy plugins only know the Bukkit event
-+            if (io.canvasmc.canvas.compat.Events.listened(org.bukkit.event.player.PlayerRespawnEvent.getHandlerList())) {
++            // Compat start - most plugins only know the Bukkit event, also many that support Folia
++            if (io.canvasmc.canvas.compat.Events.hasListeners(org.bukkit.event.player.PlayerRespawnEvent.getHandlerList())) {
 +                final org.bukkit.event.player.PlayerRespawnEvent bukkitEvent = new org.bukkit.event.player.PlayerRespawnEvent(ServerPlayer.this.getBukkitEntity(),
 +                    respawnEvent.getRespawnLocation(), respawnArgs.isBedSpawn, respawnArgs.usedRespawnAnchor, respawnArgs.missingRespawnBlock, reason);
 +                bukkitEvent.callEvent();
@@ -3175,13 +3229,13 @@ index 200a42fe944382c7d68dea8e055643d8c55f6a31..6413c130c17aa90810f6496f036761af
                      // Canvas start - region threading
  
 +                    // Compat start
-+                    if (io.canvasmc.canvas.compat.Events.listened(com.destroystokyo.paper.event.player.PlayerPostRespawnEvent.getHandlerList())) {
++                    if (io.canvasmc.canvas.compat.Events.hasListeners(com.destroystokyo.paper.event.player.PlayerPostRespawnEvent.getHandlerList())) {
 +                        new com.destroystokyo.paper.event.player.PlayerPostRespawnEvent(ServerPlayer.this.getBukkitEntity(), ServerPlayer.this.getBukkitEntity().getLocation(),
 +                            respawnArgs.isBedSpawn, respawnArgs.usedRespawnAnchor, respawnArgs.missingRespawnBlock, reason).callEvent();
 +                    }
 +                    // Compat end
 +                    // Compat start - for example on the way back from the end credits
-+                    if (origin != ServerPlayer.this.level() && io.canvasmc.canvas.compat.Events.listened(org.bukkit.event.player.PlayerChangedWorldEvent.getHandlerList())) {
++                    if (origin != ServerPlayer.this.level() && io.canvasmc.canvas.compat.Events.hasListeners(org.bukkit.event.player.PlayerChangedWorldEvent.getHandlerList())) {
 +                        new org.bukkit.event.player.PlayerChangedWorldEvent(ServerPlayer.this.getBukkitEntity(), origin.getWorld()).callEvent();
 +                    }
 +                    // Compat end
